@@ -444,12 +444,17 @@ pub fn addErrorInfo(it: *Interp, c: *Cmd) Allocator.Error!void {
 pub fn addErrorText(it: *Interp, text: []const u8) Allocator.Error!void {
     const a = it.alloc();
     defer it.err.logged_len = it.err.info.items.len;
-    if (!it.err.active and !it.err.keep_stack) {
-        it.err.stack = .empty;
-        it.err.stack_given = false;
+    if (!it.err.active) {
+        if (!it.err.keep_stack) it.err.stack = .empty;
+        if (!it.err.keep_opts) it.err.opts = &.{};
     }
     it.err.keep_stack = false;
-    if (it.err.stack.items.len == 0) try it.err.stack.appendSlice(a, &.{ .{ .str = "INNER" }, .{ .str = text } });
+    it.err.keep_opts = false;
+    // A trace of its own counts as the log of this command.
+    const own = it.err.skip_info and it.err.own_info;
+    it.err.own_info = false;
+    if (own) it.err.stack_skip = true;
+    if (!own and it.err.stack.items.len == 0) try it.err.stack.appendSlice(a, &.{ .{ .str = "INNER" }, .{ .str = text } });
     if (it.err.skip_info) {
         it.err.skip_info = false;
         return;
@@ -476,6 +481,42 @@ pub fn addErrorText(it: *Interp, text: []const u8) Allocator.Error!void {
     try it.err.info.append(a, '"');
 }
 
+/// Adds a step to `-errorstack` for a frame that the error leaves: "CALL"
+/// and the words of a proc, or "UP" and a count of levels.
+pub fn addStep(it: *Interp, kind: []const u8, v: Value) Allocator.Error!void {
+    if (!it.err.active) return;
+    if (it.err.stack_skip) {
+        it.err.stack_skip = false;
+        return;
+    }
+    try it.err.stack.appendSlice(it.alloc(), &.{ .{ .str = kind }, v });
+}
+
+/// Keeps the options that the command of a new error gave.
+pub fn giveOpts(it: *Interp, opts: []const Value) void {
+    it.err.opts = opts;
+    it.err.keep_opts = true;
+}
+
+/// `giveOpts` for an error that a command raises again, such as `try` or
+/// the error of a child: Tcl gives the whole options dict to it, so the
+/// keys of the dict come before -code and -level. The catch fills in
+/// their values.
+pub fn giveAgain(it: *Interp, opts: []const Value, during: bool) Allocator.Error!void {
+    const a = it.alloc();
+    var out: std.ArrayList(Value) = .empty;
+    try out.appendSlice(a, opts);
+    const keys = [_][]const u8{ "-errorstack", "-errorcode", "-errorinfo", "-errorline", "-during" };
+    for (keys[0..if (during) 5 else 4]) |key| {
+        var k: usize = 0;
+        while (k < opts.len) : (k += 2) {
+            if (std.mem.eql(u8, it.str(opts[k]) catch "", key)) break;
+        }
+        if (k >= opts.len) try out.appendSlice(a, &.{ .{ .str = key }, Value.empty });
+    }
+    it.giveOpts(out.items);
+}
+
 /// Ends the current error: stores the trace in the global variables
 /// `errorInfo` and `errorCode`. `catch` and the top level call it.
 pub fn finishError(it: *Interp) Allocator.Error!void {
@@ -490,6 +531,10 @@ pub fn finishError(it: *Interp) Allocator.Error!void {
     it.err.line_fixed = null;
     it.err.last_stack = try value.newList(it.alloc(), it.err.stack.items);
     it.err.stack = .empty;
+    it.err.stack_skip = false;
+    it.err.own_info = false;
+    it.err.keep_stack = false;
+    it.err.keep_opts = false;
     it.last_info = info;
     const code = it.err.code;
     try it.storeGlobal("errorInfo", info);

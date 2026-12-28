@@ -232,15 +232,20 @@ pub const State = struct {
     ret_level: u32,
     ret_opts: []const Value,
     ok_opts: []const Value,
+    code_opts: []const Value,
     err: @FieldType(Interp, "err"),
 
     /// Saves the state, and gives the script a state with no error.
     pub fn take(it: *Interp) State {
-        const s: State = .{ .result = it.result, .ret_code = it.ret_code, .ret_level = it.ret_level, .ret_opts = it.ret_opts, .ok_opts = it.ok_opts, .err = it.err };
+        const s: State = .{ .result = it.result, .ret_code = it.ret_code, .ret_level = it.ret_level, .ret_opts = it.ret_opts, .ok_opts = it.ok_opts, .code_opts = it.code_opts, .err = it.err };
         it.result = Value.empty;
         it.err.active = false;
         it.err.info = .empty;
         it.err.stack = .empty;
+        it.err.opts = &.{};
+        it.err.stack_skip = false;
+        it.err.keep_stack = false;
+        it.err.keep_opts = false;
         it.err.skip_info = false;
         it.endEvaluation();
         return s;
@@ -263,6 +268,7 @@ pub const State = struct {
         it.ret_level = s.ret_level;
         it.ret_opts = s.ret_opts;
         it.ok_opts = s.ok_opts;
+        it.code_opts = s.code_opts;
         it.err = s.err;
     }
 };
@@ -346,6 +352,7 @@ fn execScript(it: *Interp, tr: *ExecTrace, kind: enum { enter, leave }, text: []
         it.endEvaluation();
         // The traced command adds no line of its own.
         it.err.skip_info = true;
+        it.err.own_info = false;
         return e;
     };
     const out = it.result;

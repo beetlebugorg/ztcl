@@ -587,6 +587,7 @@ pub fn run(it: *Interp, roots: []Value, opts: Options) Error!void {
     it.err.info = .empty;
     it.err.active = false;
     it.err.skip_info = false;
+    it.err.opts = &.{};
     it.endEvaluation();
     it.setNs("");
     it.global.argv = &.{};

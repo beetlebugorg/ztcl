@@ -816,6 +816,8 @@ pub const Interp = struct {
     /// `-level 0`, or the end of a proc. A `catch` that ends with ok
     /// shows them, as in Tcl.
     ok_opts: []const Value = &.{},
+    /// The same for a break, a continue, or another code.
+    code_opts: []const Value = &.{},
     /// The current error (`Err`).
     err: Err = .{},
     /// The frame of the caller of the outermost running `uplevel`, or
@@ -1412,6 +1414,9 @@ pub const Interp = struct {
     pub const startContext = errors_part.startContext;
     pub const addErrorInfo = errors_part.addErrorInfo;
     pub const addErrorText = errors_part.addErrorText;
+    pub const addStep = errors_part.addStep;
+    pub const giveOpts = errors_part.giveOpts;
+    pub const giveAgain = errors_part.giveAgain;
     pub const finishError = errors_part.finishError;
     // convert.zig
     pub const str = convert_part.str;

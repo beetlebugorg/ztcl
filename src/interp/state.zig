@@ -444,9 +444,17 @@ pub const Err = struct {
     last_stack: Value = Value.empty,
     /// True after `return -errorstack`: the next error keeps the stack.
     keep_stack: bool = false,
-    /// True while the stack of the current error is one that `return
-    /// -errorstack` gave: a catch adds no "UP" to it.
-    stack_given: bool = false,
+    /// True after a command with an `-errorinfo` of its own, which Tcl
+    /// counts as logged: its frame adds no "CALL" and no "UP".
+    stack_skip: bool = false,
+    /// True while `skip_info` stands for an `-errorinfo` that a script gave.
+    own_info: bool = false,
+    /// The options that the command of the current error gave, in their
+    /// order, such as `-zz 1` of `return -code error -zz 1`: the options
+    /// dict of a catch starts with them.
+    opts: []const Value = &.{},
+    /// True after a command with such options: the next error keeps them.
+    keep_opts: bool = false,
     /// True while the command that failed runs in a body that the
     /// level stack does not show: the body of a loop or of `if` that
     /// the bytecode keeps in the level of the loop, or a command of a

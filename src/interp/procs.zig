@@ -454,7 +454,8 @@ pub noinline fn procEnd(it: *Interp, e: Error, argv: []const Value, lambda: ?Val
             }
             const code = it.ret_code;
             it.ret_code = .ok;
-            if (code == .ok) it.ok_opts = it.ret_opts;
+            if (code == .ok) it.ok_opts = it.ret_opts else it.code_opts = it.ret_opts;
+            if (code == .@"error") it.giveOpts(it.ret_opts);
             it.ret_opts = &.{};
             return switch (code) {
                 .ok => it.result,
@@ -487,7 +488,7 @@ pub noinline fn procEnd(it: *Interp, e: Error, argv: []const Value, lambda: ?Val
         },
         error.TclError => {
             if (it.err.active) {
-                it.err.stack.appendSlice(it.alloc(), &.{ .{ .str = "CALL" }, value.newList(it.alloc(), argv) catch return e }) catch {};
+                it.addStep("CALL", value.newList(it.alloc(), argv) catch return e) catch {};
                 if (lambda) |l| {
                     it.err.info.print(it.alloc(), "\n    (lambda term \"{s}\" line {d})", .{ try it.str(l), it.err.proc_line }) catch {};
                 } else it.err.info.print(it.alloc(), "\n    (procedure \"{s}\" line {d})", .{ try it.str(argv[0]), it.err.proc_line }) catch {};

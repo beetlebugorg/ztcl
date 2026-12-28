@@ -231,6 +231,9 @@ pub fn passError(from: *Interp, to: *Interp, e: Error) Error {
     from.result = carry(to, from, to.result) catch return error.OutOfMemory;
     from.err.code = carry(to, from, to.err.code) catch return error.OutOfMemory;
     if (e == error.TclError) {
+        const opts = from.alloc().alloc(Value, to.err.opts.len) catch return error.OutOfMemory;
+        for (to.err.opts, opts) |v, *o| o.* = carry(to, from, v) catch return error.OutOfMemory;
+        from.giveAgain(opts, false) catch return error.OutOfMemory;
         const info = to.getVarPlain("::errorInfo") catch to.result;
         const text = carry(to, from, info) catch return error.OutOfMemory;
         from.err.active = true;

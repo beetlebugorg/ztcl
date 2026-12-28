@@ -147,6 +147,11 @@ The servers of the client are the `nameserver` lines of `/etc/resolv.conf` (the 
 - At level 8.6, `lappend v x` in a script that `eval`, `uplevel`, or a variable gives to a proc runs no read trace of `v`. tclsh 8.6 runs the trace there, and tclsh 9.1 does not.
 - `clock scan` with no format, at 9.1: a number of hours, minutes, or seconds moves the time after the weekday, also into another day. So `{Mon -1 min}` is the Sunday before, at 23:59. tclsh 9.1 gives an error there, and with `-gmt 1` it looks for the weekday a second time. A date too large for a wide integer is an error, where tclsh gives a wrong date.
 - `clock` keeps the summer time of a zone in all years to come. tclsh 9.1 drops it in years far away, such as 4000.
+- `-errorstack` names the command that failed with its words, such as `INNER {error x}`. tclsh names an instruction of its bytecode there, such as `INNER {returnImm x {}}`. A script that `eval` or `uplevel` runs inside a `catch` adds one "CALL" or "UP", where tclsh can add two.
+- `catch {error x INFO}` gives an empty `-errorstack` when the error leaves no frame. tclsh gives the stack of an older error there.
+- `return -level 0 -zz 1 a; break` gives the options of `break` alone. In tclsh, `-zz 1` of the older command stays.
+- `lsearch -subindices` with `end` in `-index` gives the position in the inner list. With `-bisect`, tclsh counts `end` from the length of the outer list there.
+- `dict update` in a proc keeps the text of a dict that it does not change. tclsh writes the dict anew there, so a key that comes twice goes.
 - A value from `eval` in Zig is valid until the next call into the interpreter. `Interp.hold` keeps it longer.
 
 ## Tcl 9
