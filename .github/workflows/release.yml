@@ -414,6 +414,8 @@ jobs:
               echo
               echo "The other files are libraries, runtimes, and debug symbols. You do not need them to run ztcl."
               echo
+              echo "**Signed** by Jeremy Collins, the owner of ztcl: \`SHA256SUMS.sig\` signs the checksum of each file. GitHub built the files from the commit of this tag and keeps a record of it. [How to check a download](https://beetlebug.org/ztcl/download/#check-a-download)."
+              echo
             } > notes.md
             awk -v t="## $TAG " 'index($0, t) == 1 {on = 1; next} on && /^## / {exit} on' CHANGELOG.md > changes.md
             test -s changes.md || { echo "CHANGELOG.md has no section $TAG"; exit 1; }
