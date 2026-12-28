@@ -125,6 +125,7 @@ The nightly full run runs on the machines of GitHub unless the variable `CLOUD_C
 
 - The repositories are public. A pull request can have any code, so no pull request runs on our runner: only pushes to main do, and only collaborators can push to main. The workflows of a fork need an approval.
 - Each job runs in a new container of the image. The container drops each capability, has `no-new-privileges`, and runs as the user `ci` (uid 1000, the uid of the runner, in no other group). It has a limit of 4 CPUs, 8 GB of memory, and 4,096 processes, and a CPU share of 256.
+- On a runner of GitHub, where the nightly jobs go when `CI_SELF_HOSTED` is not `main`, the folders of the job belong to the user `runner` (uid 1001). There the container runs as uid 1001, with the Zig cache in `/github/home` and no volume (`ci/runner/container.sh github`).
 - The runner of GitHub mounts the socket of Docker into each job container. The socket on the host is `root:docker`, mode 660, and the user `ci` is not in that group, so a job cannot open it. The runner refuses a job with no `container:` (`ACTIONS_RUNNER_REQUIRE_JOB_CONTAINER=true`).
 - The Zig cache is the volume `ztcl-zig-main`. Only pushes to main write it. The QA agents keep their caches of pull requests apart from it.
 - No job on our runners has a secret: release, signing, npm, and the VM image release run on GitHub.
