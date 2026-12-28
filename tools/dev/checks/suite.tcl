@@ -61,6 +61,14 @@ proc dev::ck::suite {opts counts column {runner ""}} {
     variable platformSkips
     variable platformLess
     if {$runner eq ""} {set runner [runner]}
+    # The counts come from a program with the C API. Without it, set,
+    # string, parse, and binary lose the tests that call it, and their
+    # failures hide the cause.
+    set probe [file join [env DEV_RUN] has-capi.tcl]
+    dev::write $probe "puts \[llength \[info commands testbytestring\]\]\n"
+    if {[string trim [sh [shellQuote $runner] --test-commands --tclsh [shellQuote $probe]]] ne "1"} {
+        fail "the program $runner has no C API, and the counts need it: zig build -Dcext=true"
+    }
     set less [expr {[dict exists $platformLess $::tcl_platform(os)] ? [dict get $platformLess $::tcl_platform(os)] : {}}]
     set table [dev::path zig-out suite-check-[pid].tsv]
     set out [sh [shellQuote [dev::path dev]] suite run -j 0 -runner [shellQuote [file normalize $runner]] -out [shellQuote $table] {*}$opts]
