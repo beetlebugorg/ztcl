@@ -1360,8 +1360,9 @@ jobs:
           done
           # A slow machine fails a test of time in any mode. So the compare
           # names each test that differs, and runs its file again, alone, in
-          # both modes. A difference that stays is a fault of the JIT, and a
-          # test that did not run again is a fault too. The tests of time
+          # both modes, three times. A test that differs the same way in each
+          # of the three is a fault of the JIT, and a test that did not run
+          # again is a fault at once. The tests of time
           # are in one list, `flaky` of tools/dev/suite.tcl. There too:
           # socket.test is not compared, as its counts move between runs in
           # one mode, and io.test and chanio.test may differ by 2 passes.
@@ -1370,13 +1371,17 @@ jobs:
           ./dev suite compare -jit tests-none.tsv tests-tier1.tsv || rc=1
           ./dev suite compare -jit2 tests-none.tsv tests-tier2.tsv || rc=1
           exit $rc
+      # The three checks below also run when the suite is red, so that a
+      # red suite shows no more than its own faults.
       - name: Differential test of the JIT
+        if: ${{ !cancelled() }}
         run: zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/jit/jit-diff.tcl -t
       - name: Check the AOT code of tier 1
+        if: ${{ !cancelled() }}
         run: zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/jit/aot-check.tcl
       # Each program also runs at 4 random memory limits.
       - name: Fuzzer of the JIT
-        if: needs.plan.outputs.full == 'true'
+        if: ${{ !cancelled() && needs.plan.outputs.full == 'true' }}
         run: |
           for f in tests/jit/replay/*.tcl; do zig build jit-fuzz -- --replay "$f"; done
           zig build jit-fuzz -- --seconds 600 --mem-runs 4

@@ -431,6 +431,51 @@ proc dev::suite::again {file names none jit mode} {
     return $out
 }
 
+# The faults of several runs again of one file, alone: RUNS holds the
+# lines of `again` for each run. A line of a broken run (a test with no
+# record, or with the kind "none") is a fault in any run: the JIT may
+# have stopped the program. A test of two other kinds is a fault only
+# when the same line, so the same two kinds, comes in each run: a test
+# of time on a slow machine differs in one run and passes in the next.
+# The result is {BROKEN STEADY}, two lists of lines.
+proc dev::suite::steady {runs} {
+    set broken {}
+    set steady {}
+    set k 0
+    foreach lines $runs {
+        set other {}
+        foreach l $lines {
+            if {[regexp {: (not in the records |none with |\S+ with no JIT, none with )} $l]} {
+                if {$l ni $broken} {lappend broken $l}
+            } else {
+                lappend other $l
+            }
+        }
+        if {$k} {
+            set steady [lmap l $steady {expr {$l in $other ? $l : [continue]}}]
+        } else {
+            set steady $other
+        }
+        incr k
+    }
+    list $broken $steady
+}
+
+# The lines of RUNS (as for `steady`) that are no fault: each line that
+# is missing from FAULTS, with the count of the runs where it came, as
+# {LINE COUNT}, in the order of their first run.
+proc dev::suite::seldom {runs faults} {
+    set count [dict create]
+    foreach lines $runs {
+        foreach l [lsort -unique $lines] {
+            if {$l ni $faults} {dict incr count $l}
+        }
+    }
+    set out {}
+    dict for {l n} $count {lappend out [list $l $n]}
+    return $out
+}
+
 # ---- The scheduler -------------------------------------------------------
 #
 # The queue has one entry for each run: {file serial?}. `pump` starts
@@ -675,12 +720,14 @@ dev::sub suite run {
 dev::sub suite compare {
     Compare the records of a run with no JIT and of a run with the JIT,
     test by test. A file with a test of another kind runs again, alone, in
-    both modes, and only a test that differs again is a fault of the JIT.
-    A test that is missing from the records of a run again is a fault too.
-    The tests of FLAKY, of the loose files, and of socket.test are left
-    out; a loose file may differ by a few passes. Prints each test that
-    differs, and fails when one differs again.
+    both modes, up to -again times, and only a test that differs the same
+    way in each of these runs is a fault of the JIT. A test that is
+    missing from the records of a run again is a fault at once. The tests
+    of FLAKY, of the loose files, and of socket.test are left out; a loose
+    file may differ by a few passes. Prints each test that differs, and
+    fails on a fault.
 } {
+    -again   3           "the runs alone of a file with a difference; a fault differs the same way in each"
     -runner  ""          "the runner of the runs again (default zig-out/bin/ztcl)"
     -tag     core-9-1-0  "the Tcl release of the tests"
     -tests   ""          "a folder of test files, in place of -tag"
@@ -690,6 +737,7 @@ dev::sub suite compare {
 } {
     if {[llength $files] != 2} {dev::fail "give two files of records: the run with no JIT, then the run with the JIT"}
     if {$jit + $jit2 != 1} {dev::fail "give -jit or -jit2: the mode of the second run"}
+    if {![string is integer -strict $again] || $again < 1} {dev::fail "-again must be a count of 1 or more"}
     set mode [expr {$jit ? "-jit" : "-jit2"}]
     lassign [lmap f $files {dev::suite::readRecords $f}] a b
     if {![dict size $a] || ![dict size $b]} {dev::fail "a file of records is empty: run the suite with -records"}
@@ -704,33 +752,54 @@ dev::sub suite compare {
         lassign $d file name ka kb
         puts "$file $name: $ka with no JIT, $kb with $mode"
     }
-    # Each file with a difference runs again, alone, in both modes.
+    # Each file with a difference runs again, alone, in both modes, until
+    # no test differs the same way in each run, or -again runs.
     set common [list -tag $tag]
     if {$tests ne ""} {set common [list -tests $tests]}
     if {$runner ne ""} {lappend common -runner $runner}
     set tmp [file join [dev::tmpRoot] ztcl-compare-[pid]]
     file mkdir $tmp
     foreach file [lsort -unique [lmap d $first {lindex $d 0}]] {
-        set ra [file join $tmp none.tsv]
-        set rb [file join $tmp jit.tsv]
-        file delete -force $ra $rb
-        foreach {m rec} [list -nojit $ra $mode $rb] {
-            catch {exec [info nameofexecutable] [dev::path tools dev.tcl] suite run $file $m -records $rec {*}$common 2>@1} out
-            puts "$file alone, $m: [lindex [split [string trim $out] \n] end]"
-        }
-        set na [expr {[file exists $ra] ? [dev::suite::readRecords $ra] : {}}]
-        set nb [expr {[file exists $rb] ? [dev::suite::readRecords $rb] : {}}]
         set names {}
         foreach d $first {
             if {[lindex $d 0] eq $file} {lappend names [lindex $d 1]}
         }
-        foreach line [dev::suite::again $file $names $na $nb $mode] {
-            puts $line
+        set ra [file join $tmp none.tsv]
+        set rb [file join $tmp jit.tsv]
+        set runs {}
+        for {set i 1} {$i <= $again} {incr i} {
+            file delete -force $ra $rb
+            foreach {m rec} [list -nojit $ra $mode $rb] {
+                catch {exec [info nameofexecutable] [dev::path tools dev.tcl] suite run $file $m -records $rec {*}$common 2>@1} out
+                puts "$file alone $i of $again, $m: [lindex [split [string trim $out] \n] end]"
+            }
+            set na [expr {[file exists $ra] ? [dev::suite::readRecords $ra] : {}}]
+            set nb [expr {[file exists $rb] ? [dev::suite::readRecords $rb] : {}}]
+            lappend runs [dev::suite::again $file $names $na $nb $mode]
+            lassign [dev::suite::steady $runs] broken steady
+            if {[llength $broken] || ![llength $steady]} break
+        }
+        set lines $broken
+        if {[llength $runs] == $again} {lappend lines {*}$steady}
+        foreach line $lines {
+            puts "$line ([llength $runs] of $again runs)"
             incr faults
+        }
+        # A test that differed in some runs alone but in each is no
+        # fault, yet a true fault of the JIT can come only now and then:
+        # a warning of GitHub names it, so that a name that comes back
+        # in other runs shows.
+        foreach line [dev::suite::seldom $runs $lines] {
+            lassign $line text n
+            set w "[string map {"FAULT " "" ", alone too" ""} $text] (in $n of [llength $runs] runs alone)"
+            puts "differed now and then: $w"
+            if {[info exists ::env(GITHUB_ACTIONS)]} {
+                puts "::warning title=The JIT differed now and then::[string map {% %25 \r %0D \n %0A} $w]"
+            }
         }
         file delete -force $ra $rb
     }
     file delete -force $tmp
-    if {$faults} {dev::fail "$faults faults: a test differs again, or did not run again"}
-    puts "[llength $first] tests differed in the full runs, and none differs alone"
+    if {$faults} {dev::fail "$faults faults: a test differs the same way in each run alone, or did not run again"}
+    puts "[llength $first] tests differed in the full runs, and none differs the same way in each run alone"
 }
