@@ -1,0 +1,3 @@
+<!-- area: Compatibility -->
+- **Fix the reading of a date without a format in Tcl 9.1** (#2599). `clock scan` follows the grammar of Tcl 9.1 now, which is not the one of 8.6: `{19750102 GMT}` works, and `{a day}` and `T03:04` are errors. `-validate` checks the hour, the minutes, the seconds, and the day of the week as Tcl does. Of 60,000 random dates in GMT, 11 still differ, most of them for the reasons in [Coming from tclsh](docs/language.md).
+- **Fix three small faults of `clock`** (#2599). The `%O` fields keep their leading zero, `%Q` counts the years before 1946 back, and with an offset and then the name of a zone in a text, such as `+0000 EDT`, the last one counts.

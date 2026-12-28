@@ -808,6 +808,15 @@ const root_keys = [_]struct { []const u8, []const u8 }{
     .{ "DATE_TIME_FORMAT", "%a %b %e %H:%M:%S %Y" },
     .{ "LOCALE_YEAR_FORMAT", "%EC%Ey" },
     .{ "GREGORIAN_CHANGE_DATE", "2299161" },
+    .{ "LOCALE_NUMERALS", two_digits },
+};
+
+/// The numbers 00 to 99, as clock.tcl gives them to the root locale.
+const two_digits = blk: {
+    @setEvalBranchQuota(10_000);
+    var t: []const u8 = "";
+    for (0..100) |n| t = t ++ (if (n == 0) "" else " ") ++ [_]u8{ '0' + n / 10, '0' + n % 10 };
+    break :blk t;
 };
 
 const Builtin = struct { []const u8, []const u8, []const u8 };
@@ -1305,7 +1314,10 @@ fn julianDate(a: std.mem.Allocator, out: *std.ArrayList(u8), secs: i64) !void {
 fn starDate(a: std.mem.Allocator, out: *std.ArrayList(u8), d: Date, local: i64) !void {
     const days: i64 = if (isLeap(d.year, true)) 366 else 365;
     const frac = @divTrunc(1000 * (d.yday - 1), days);
-    try out.print(a, "Stardate {d:0>2}{d:0>3}.{d}", .{ @as(u64, @intCast(@max(d.year - 1946, 0))), @as(u64, @intCast(frac)), @as(u64, @intCast(@divFloor(@mod(local, 86400), 8640))) });
+    // Tcl counts a year before 1946 back, and a year B.C.E. by its number.
+    const years = (if (d.year <= 0) 1 - d.year else d.year) - 1946;
+    if (years < 0) try out.print(a, "Stardate -{d}", .{@abs(years)}) else try out.print(a, "Stardate {d:0>2}", .{@abs(years)});
+    try out.print(a, "{d:0>3}.{d}", .{ @as(u64, @intCast(frac)), @as(u64, @intCast(@divFloor(@mod(local, 86400), 8640))) });
 }
 
 /// The seconds of a stardate, as ParseStarDate of clock.tcl gives them.
@@ -1571,12 +1583,12 @@ fn validFields(it: *Interp, f: *const Fields, base_year: i64, change: i64) Error
         if (d < 1 or d > days) return invalid(it, "invalid day", "day");
     }
     // Tcl 9.1 takes 0 in the 12-hour field (io-41).
-    if (f.hour12) |h| if (h > 12) return invalid(it, "invalid time (hour)", "hour");
+    if (f.hour12) |h| if (h < 0 or h > 12) return invalid(it, "invalid time (hour)", "hour");
     if (f.hour) |h| {
-        if (h > 24 or (f.pm != null and h > 12)) return invalid(it, "invalid time (hour)", "hour");
+        if (h < 0 or h > 24 or (f.pm != null and h > 12)) return invalid(it, "invalid time (hour)", "hour");
     }
-    if (f.minute) |m| if (m > 59) return invalid(it, "invalid time (minutes)", "minutes");
-    if (f.second) |sec| if (sec > 59) return invalid(it, "invalid time", "seconds");
+    if (f.minute) |m| if (m < 0 or m > 59) return invalid(it, "invalid time (minutes)", "minutes");
+    if (f.second) |sec| if (sec < 0 or sec > 59) return invalid(it, "invalid time", "seconds");
     if (f.hour) |h| if (h == 24 and ((f.minute orelse 0) != 0 or (f.second orelse 0) != 0)) return invalid(it, "invalid time", "time");
     if (f.yday) |d| {
         const y = if (f.year == null and f.yy == null and (f.iso_year != null or f.iso_yy != null)) (f.iso_year orelse (if (f.century) |c| c * 100 + f.iso_yy.? else twoDigitYear(f.iso_yy.?))) else resolveYear(f, base_year);
@@ -1590,15 +1602,17 @@ fn validFields(it: *Interp, f: *const Fields, base_year: i64, change: i64) Error
 }
 
 /// FreeScan of clock.tcl: a text with no format, by the grammar of
-/// tclGetDate.y (`clockfree.zig`). The date, the time, and the zone of
-/// the text replace the ones of the base; then the relative units, the
-/// weekday, and the ordinal month move the time. The calendar changes
-/// on the Julian day 2361222, as in Tcl, whatever the locale.
+/// tclGetDate.y (`clockfree.zig`, and `clockfree9.zig` for Tcl 9.1). The
+/// date, the time, and the zone of the text replace the ones of the base;
+/// then the relative units, the weekday, and the ordinal month move the
+/// time. The calendar changes on the Julian day 2361222, as in Tcl,
+/// whatever the locale.
 fn freeScan(it: *Interp, text: []const u8, base: i64, o: Opts, given: *const Zone) Error!Value {
     const a = it.alloc();
     const change: i64 = 2361222;
     const b = try ctxAt(it, base, given, o.locale);
-    const r = switch (try @import("clockfree.zig").scan(a, text, .{ b.d.year, b.d.month, b.d.day }, it.tcl9())) {
+    const day: [3]i64 = .{ b.d.year, b.d.month, b.d.day };
+    const r = switch (try if (it.tcl9()) @import("clockfree9.zig").scan(a, text, day) else @import("clockfree.zig").scan(a, text, day)) {
         .ok => |r| r,
         .fail => |e| {
             // The code of Tcl 9.1 (TclClockFreeScan of tclDate.c).
@@ -1654,7 +1668,6 @@ fn freeScan(it: *Interp, text: []const u8, base: i64, o: Opts, given: *const Zon
         try validFields(it, &f, y, change);
     }
     const jd = toJd(y, m, 1, change) + d - 1;
-    if (check and r.date != null) if (r.dow) |w| if (@mod(jd + 1, 7) != @mod(w, 7)) return invalid(it, "invalid day of week", "day of week");
     if (r.time) |t| {
         sod = t;
     } else if (r.weekday != null or r.ord_month != null or (r.rel != null and (r.rel.?[0] != 0 or r.rel.?[1] != 0))) sod = 0;
@@ -1689,17 +1702,30 @@ fn freeScan(it: *Interp, text: []const u8, base: i64, o: Opts, given: *const Zon
         const args = [_]Value{ .{ .int = secs }, .{ .int = ord }, .{ .str = "years" }, .{ .int = diff }, .{ .str = "months" } } ++ tz_args;
         secs = (try subAdd(it, &args)).asInt() orelse secs;
     }
+    // With -validate, a time of 24:00 makes the next day of the week of the one
+    // in the text. So a weekday and 24:00 fit only with a date.
+    const next = check and (if (r.hms) |t| t[3] == 0 and t[0] == 24 else false);
     if (r.weekday) |wd| {
         const d2 = (try ctxAt(it, secs, z, o.locale)).d;
         // WeekdayOnOrBefore of clock.tcl.
-        const j = d2.jd + 6;
-        const k = @mod(wd[1] + 6, 7);
+        // The days of a time of 24 hours and more come after the weekday in Tcl 9.1.
+        const over = if (it.tcl9() and r.time != null) @divFloor(sod, 86400) else 0;
+        const j = d2.jd - over + 6;
+        const k = @mod(wd[1] + @intFromBool(next) + 6, 7);
         if (@abs(wd[0]) > field_max) return tooLarge(it);
-        var jw = j - @mod(j - k, 7) + 7 * wd[0];
+        var jw = j - @mod(j - k, 7) + 7 * wd[0] + over;
         if (wd[0] > 0) jw -= 7;
         secs = localToUtc(z, (jw - epoch_jd) * 86400 + @mod(secs + at(z, secs).offset, 86400));
     }
     if (r.rel) |rel| secs = std.math.add(i64, secs, rel[2]) catch return tooLarge(it);
+    // Tcl 9.1 checks the day of the week last, after the relative parts.
+    if (check) if (r.dow) |w| {
+        if (r.date != null or next) {
+            _ = try datable(it, secs);
+            const last = @divFloor(secs + at(z, secs).offset, 86400) + epoch_jd;
+            if (@mod(last + 1, 7) != @mod(w + @intFromBool(next), 7)) return invalid(it, "invalid day of week", "day of week");
+        }
+    };
     return .{ .int = secs };
 }
 
