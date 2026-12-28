@@ -95,9 +95,8 @@ pub const BinOp = enum {
             .add, .sub => 11,
             .shl, .shr => 10,
             .lt, .gt, .le, .ge, .strlt, .strgt, .strle, .strge => 9,
-            .eq, .ne => 8,
-            .streq, .strne => 7,
-            .in, .ni => 6,
+            // All six have one rank in Tcl, though its manual lists three.
+            .eq, .ne, .streq, .strne, .in, .ni => 8,
             .bitand => 5,
             .bitxor => 4,
             .bitor => 3,

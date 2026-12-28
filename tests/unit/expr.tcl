@@ -180,3 +180,5 @@ test {expr: a list of one word gives a number (num-7) 8.6} {list [expr {[list 0x
 test {expr: a list of one word gives a number (num-7) 9.1} {list [expr {[list 0x10]}] [expr {[list 1.50]}] [catch {expr {[list NaN]}} m] $m} {16 1.5 1 {domain error: argument not in valid range}} -tcl 9.1
 test {expr: a proc gives the same for a constant in parentheses and a list of one word 8.6} {proc p {} {list [expr {(0x10)}] [expr {[list 0x10]}] [expr {+(0x10)}]}; p} {0x10 16 16} -tcl 8.6
 test {expr: a proc gives the same for a constant in parentheses and a list of one word 9.1} {proc p {} {list [expr {(0x10)}] [expr {[list 0x10]}] [expr {+(0x10)}]}; p} {0x10 16 16} -tcl 9.1
+test {expr: eq, ne, in, and ni have the rank of == 8.6} {list [expr {"b" eq "a" == 0}] [expr {"b" eq "a" != 1}] [expr {"b" ne "a" == 0}] [expr {1 in 1 == 0}] [expr {3 in 2 eq 0}] [expr {3 ni 2 == 0}] [expr {1 == 1 eq 1}]} {1 1 0 0 1 0 1} -tcl 8.6
+test {expr: eq, ne, in, and ni have the rank of == 9.1} {list [expr {"b" eq "a" == 0}] [expr {"b" eq "a" != 1}] [expr {"b" ne "a" == 0}] [expr {1 in 1 == 0}] [expr {3 in 2 eq 0}] [expr {3 ni 2 == 0}] [expr {1 == 1 eq 1}]} {1 1 0 0 1 0 1} -tcl 9.1
