@@ -30,6 +30,9 @@ pub const Target = struct {
     stride: u32,
     /// The image has B, G, R, A in memory.
     bgra: bool = false,
+    /// The tiles to draw, each as its row * columns + its column, or null for
+    /// all. The others keep their pixels. The image then has at most 255 tiles.
+    only: ?[]const u16 = null,
 };
 
 /// What the chip needs for a job.
@@ -383,7 +386,10 @@ fn lists(l: *List, t: Target, kind: Kind, clear: [4]u8, record: u32, n: usize) J
     l.put(&.{0x13});
     l.op(0x14, u32, each);
     l.int(u32, each_end);
-    for (0..gh) |y| for (0..gw) |x| l.put(&.{ 0x17, @intCast(x), @intCast(y) });
+    if (t.only) |list| {
+        std.debug.assert(g == 1);
+        for (list) |i| l.put(&.{ 0x17, @intCast(i % tw), @intCast(i / tw) });
+    } else for (0..gh) |y| for (0..gw) |x| l.put(&.{ 0x17, @intCast(x), @intCast(y) });
     l.put(&.{0x0d}); // end
     return .{
         .bin = .{ bin, bin_end },

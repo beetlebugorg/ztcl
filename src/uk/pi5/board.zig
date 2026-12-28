@@ -41,12 +41,39 @@ pub fn watchdog(us: u32) void {
 }
 
 /// The UART of the debug plug. The firmware sets its speed (BOOT_UART).
+/// A UART that does not take a byte in 1 ms gets no more.
 pub fn write(s: []const u8) void {
+    keep(s);
     for (s) |c| {
         const t0 = nowUs();
-        while (at(uart + 0x18).* & 1 << 5 != 0) if (nowUs() - t0 > 1000) return;
+        while (!mute and at(uart + 0x18).* & 1 << 5 != 0) if (nowUs() - t0 > 1000) {
+            mute = true;
+        };
+        if (mute) return;
         at(uart).* = c;
     }
+}
+var mute = false;
+
+/// The log also goes to 32 places of the memory. After the restart, Linux has
+/// not used all of them again, and its root can read them (`/dev/vc-mem`): the
+/// text "TCLOSLOG", the count of bytes, and the bytes.
+pub const log = 0x2800_0000;
+const log_step = 0x80_0000;
+const log_size = 0x8000;
+var log_len: usize = 0;
+/// True after `mmu`.
+var log_on = false;
+fn keep(s: []const u8) void {
+    if (!log_on) return;
+    const n = @min(s.len, log_size - 16 - log_len);
+    for (0..32) |i| {
+        const m = log + i * log_step;
+        for (s[0..n], 0..) |c, k| @as(*volatile u8, @ptrFromInt(m + 16 + log_len + k)).* = c;
+        at(m + 8).* = @intCast(log_len + n);
+    }
+    log_len += n;
+    barrier();
 }
 
 var l1: [512]u64 align(4096) = @splat(0);
@@ -92,6 +119,8 @@ pub fn mmu() void {
           [tcr] "r" (tcr),
           [t] "r" (@intFromPtr(&l1)),
         : .{ .x9 = true, .x10 = true, .memory = true });
+    for (0..32) |i| @as(*volatile [8]u8, @ptrFromInt(log + i * log_step)).* = "TCLOSLOG".*;
+    log_on = true;
 }
 
 /// Sends a property call to the firmware. BUF is copied into shared memory.
