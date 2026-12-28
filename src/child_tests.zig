@@ -1650,3 +1650,97 @@ test "a new child of an interpreter with a waiting cancel runs its scripts (#259
         \\list [interp create {r u}] [catch {interp eval {r u} {set x 1}} m] $m [interp eval {r u} {set x 2}]
     , "{r u} 0 1 2");
 }
+
+test "an old copy of the command of a deleted child only gives an error" {
+    var it: tcl.Interp = undefined;
+    try it.init(t.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.interp));
+    _ = try it.eval(
+        \\proc fresh {} {
+        \\    catch {interp delete p}; interp create p
+        \\    p eval {
+        \\        proc old {} {
+        \\            interp create k
+        \\            namespace eval src {namespace export *}; rename k ::src::k
+        \\            foreach i {1 2 3} {namespace eval d$i {namespace import ::src::k}}
+        \\        }
+        \\        old
+        \\    }
+        \\}
+        \\proc limited n {
+        \\    fresh; interp limit p command -value [expr {[p eval {info cmdcount}] + $n}] -granularity 1
+        \\    catch {p eval {interp delete k}}
+        \\    interp limit p command -value {}
+        \\    p eval {foreach i {1 2 3} {catch {::d${i}::k eval {set a 1}}; catch {rename ::d${i}::k {}}}; interp children}
+        \\}
+        \\proc again {} {
+        \\    fresh
+        \\    p eval {
+        \\        trace add command ::d1::k delete {apply {args {catch {interp delete k}; interp create k}}}
+        \\        interp delete k; catch {::d3::k eval {set a 1}}
+        \\        list [interp children] [k eval {set a 1}]
+        \\    }
+        \\}
+    );
+    // A command limit stops the delete at each step.
+    var n: usize = 1;
+    while (n < 24) : (n += 1) {
+        var buf: [32]u8 = undefined;
+        _ = try it.eval(try std.fmt.bufPrint(&buf, "limited {d}", .{n}));
+    }
+    // A delete trace makes a new child with the same name, which stays.
+    try expectCase(&it, "again", "k 1");
+}
+
+test "a delete trace that makes a new child each time does not hold a delete" {
+    var it: tcl.Interp = undefined;
+    try it.init(t.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.interp));
+    // The delete trace of an import.
+    try expectCase(&it,
+        \\interp create p
+        \\p eval {
+        \\    proc mk args {
+        \\        set k k[incr ::n]; interp create $k
+        \\        namespace eval src$k {namespace export *}; rename $k ::src${k}::$k
+        \\        namespace eval d$k [list namespace import ::src${k}::$k]
+        \\        trace add command ::d${k}::$k delete ::mk
+        \\    }
+        \\    mk
+        \\}
+        \\interp delete p; interp exists p
+    , "0");
+}
+
+test "a channel handler that makes a new child at each end does not hold a delete" {
+    if (comptime !tcl.interp.chan_supported) return;
+    var it: tcl.Interp = undefined;
+    try it.init(t.allocator);
+    defer it.deinit();
+    const root = "zig-out/child-again";
+    const cwd = std.Io.Dir.cwd();
+    cwd.deleteTree(t.io, root) catch {};
+    try cwd.createDirPath(t.io, root);
+    defer cwd.deleteTree(t.io, root) catch {};
+    try @import("fsroot.zig").setRoot(&it, root);
+    try it.allow(@backingInt(tcl.interp.Capability.interp) | @backingInt(tcl.interp.Capability.channels));
+    try expectCase(&it,
+        \\interp create p
+        \\p eval {
+        \\    proc mk args {
+        \\        set k k[incr ::n]; interp create $k; $k alias mk mk
+        \\        $k eval {
+        \\            proc h {op id args} {
+        \\                if {$op eq "finalize"} mk
+        \\                if {$op eq "initialize"} {return {initialize finalize watch read}}
+        \\            }
+        \\            chan create read h
+        \\        }
+        \\    }
+        \\    mk
+        \\}
+        \\interp delete p; interp exists p
+    , "0");
+}

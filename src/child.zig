@@ -24,6 +24,9 @@ const Error = interp.Error;
 pub const Child = struct {
     name: []const u8,
     it: *Interp,
+    /// The child is deleted, and `it` can be gone. A copy of the command,
+    /// such as an import, can still have this record.
+    gone: bool = false,
 };
 
 const Alias = struct {
@@ -350,6 +353,9 @@ pub fn resolve(it: *Interp, path: Value) Error!*Interp {
 /// `caps`, from `-capabilities`, keeps only those capabilities of the
 /// parent (ztcl#2532). Null keeps each one.
 fn create(it: *Interp, safe: bool, strict: bool, ver: interp.TclVersion, caps: ?u64) Error!*Interp {
+    // The handler of a channel of a child runs while the child ends, and an
+    // alias brings it here. `destroyAll` would never end.
+    if (it.ending) return it.fail("cannot create an interpreter: the interpreter ends", .{});
     const a = it.alloc();
     const raw = it.heap.backing;
     const child = raw.create(Interp) catch return error.OutOfMemory;
@@ -952,38 +958,46 @@ fn isCommandOf(cmd: *const interp.Command, c: *Child) bool {
 
 /// Removes a child and frees it, or frees it later when it is running.
 pub fn destroy(it: *Interp, name: []const u8) void {
-    if (it.children.get(name)) |c| {
-        // The command of the child goes, under the name it has now.
-        var iter = it.commands.iterator();
-        while (iter.next()) |e| {
-            if (!isCommandOf(e.value_ptr.*, c)) continue;
-            const key = e.key_ptr.*;
-            // An import is another key of the same command.
-            if (it.import_from.contains(key)) continue;
-            _ = it.commands.remove(key);
-            // The imports of a deleted command go away.
-            ns.dropImportsOf(it, key) catch {};
-            break;
-        }
-        var hid = it.hidden.iterator();
-        while (hid.next()) |e| if (isCommandOf(e.value_ptr.*, c)) {
-            _ = it.hidden.remove(e.key_ptr.*);
-            break;
-        };
+    const c = it.children.get(name) orelse return;
+    dropCommand(it, c, true);
+    // A delete trace can have deleted the child, and made a new one with
+    // its name.
+    if (it.children.get(name) == c) destroyOnly(it, name);
+}
+
+/// Removes the command of the child `c`, under the name it has now. With
+/// `imports`, its imports go too, and their delete traces run. When a limit
+/// stops that, the rest gives an error (`Child.gone`).
+fn dropCommand(it: *Interp, c: *Child, imports: bool) void {
+    var iter = it.commands.iterator();
+    while (iter.next()) |e| {
+        if (!isCommandOf(e.value_ptr.*, c)) continue;
+        const key = e.key_ptr.*;
+        // An import is another key of the same command.
+        if (it.import_from.contains(key)) continue;
+        _ = it.commands.remove(key);
+        // The imports of a deleted command go away.
+        if (imports) ns.dropImportsOf(it, key) catch {};
+        break;
     }
-    destroyOnly(it, name);
+    var hid = it.hidden.iterator();
+    while (hid.next()) |e| if (isCommandOf(e.value_ptr.*, c)) {
+        _ = it.hidden.remove(e.key_ptr.*);
+        break;
+    };
 }
 
 /// The delete of the command of a child deletes the child, as in Tcl.
 fn childCmdGone(it: *Interp, cmd: *interp.Command) void {
     const c: *Child = @ptrCast(@alignCast(cmd.ctx.?));
-    destroyOnly(it, c.name);
+    if (!c.gone) destroyOnly(it, c.name);
 }
 
 /// Removes a child and frees it, but not its command.
 fn destroyOnly(it: *Interp, name: []const u8) void {
     const kv = interp.fetchGone(&it.children, name) orelse return;
     const child = kv.value.it;
+    kv.value.gone = true;
     it.epoch += 1;
     var root = it;
     while (root.parent) |p| root = p;
@@ -1003,14 +1017,20 @@ fn destroyOnly(it: *Interp, name: []const u8) void {
     // block can get the memory of the child, and the address in the
     // record then kept that block (ztcl#2630).
     @memset(std.mem.asBytes(kv.value), 0);
+    kv.value.gone = true;
 }
 
-/// Frees all children, for `deinit` and `reset`.
+/// Frees all children, for `deinit` and `reset`. No delete trace runs: one
+/// that makes a new child each time would never end.
 pub fn destroyAll(it: *Interp) void {
+    const was = it.ending;
+    it.ending = true;
+    defer it.ending = was;
     while (it.children.count() > 0) {
         var iter = it.children.keyIterator();
         const k = iter.next().?.*;
-        destroy(it, k);
+        dropCommand(it, it.children.get(k).?, false);
+        destroyOnly(it, k);
     }
 }
 
@@ -1668,6 +1688,10 @@ pub fn childCmd(it: *Interp, argv: []const Value, site: ?*Cmd) Error!Value {
     if (argv.len < 2) return it.failCode("TCL WRONGARGS", "wrong # args: should be \"{s} cmd ?arg ...?\"", .{try it.str(argv[0])});
     const self = try it.selfCommand(argv) orelse return it.fail("invalid command name", .{});
     const c: *Child = @ptrCast(@alignCast(self.ctx.?));
+    if (c.gone) {
+        const name = try it.str(argv[0]);
+        return it.failWord("TCL LOOKUP COMMAND", name, "invalid command name \"{s}\"", .{name});
+    }
     const sub = try it.str(argv[1]);
     if (eql(sub, "alias")) {
         if (argv.len < 3) return usage(it, try it.str(argv[0]), sub, "aliasName ?targetName? ?arg ...?");
