@@ -702,3 +702,24 @@ test "an alias keeps its token through a rename, a hide, and a new alias of the 
     };
     for (cases) |c| try std.testing.expectEqualStrings(c[1], try it.str(try it.eval(c[0])));
 }
+
+test "an ensemble is in the namespace index also when its command makes the index (#2696)" {
+    // The index is made when the tables reach 1,024 entries. The map of
+    // `string` adds more than 100 commands, so one of these counts of
+    // procs makes the index while they go in.
+    var procs: usize = 400;
+    while (procs <= 1000) : (procs += 50) {
+        var it: tcl.Interp = undefined;
+        try it.init(std.testing.allocator);
+        defer it.deinit();
+        const script = try std.fmt.allocPrint(std.testing.allocator,
+            \\for {{set i 0}} {{$i < {d}}} {{incr i}} {{proc p$i {{}} {{}}}}
+            \\namespace ensemble configure string -map [namespace ensemble configure string -map]
+            \\namespace eval gone::k {{}}
+            \\namespace delete gone
+            \\string length abc
+        , .{procs});
+        defer std.testing.allocator.free(script);
+        try std.testing.expectEqualStrings("3", try evalStr(&it, script));
+    }
+}

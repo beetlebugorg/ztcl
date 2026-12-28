@@ -234,13 +234,15 @@ pub fn builtinEnsemble(it: *Interp, c: *interp.Command, own: bool) Error!?*Ensem
     }
     const e = try a.create(Ensemble);
     e.* = .{ .ns = try it.internNs(b.ns), .map = map, .prefixes = b.prefixes };
-    try it.spaces.index.ensembleAdded(it, e.ns);
     if (own) {
         try builtinens.make(it);
         c.impl = .{ .native = ensembleCall };
         c.ctx = e;
         it.epoch += 1;
     }
+    // After `c` is an ensemble: `make` adds commands, and the index that
+    // is made at one of them reads `c` as it is then (#2696).
+    try it.spaces.index.ensembleAdded(it, e.ns);
     return e;
 }
 
@@ -367,7 +369,6 @@ fn ensemble(it: *Interp, args: []const Value) Error!Value {
     if (args.len % 2 != 1) return it.wrongArgs("namespace ensemble create ?option value ...?");
     const e = try a.create(Ensemble);
     e.* = .{ .ns = it.ns };
-    try it.spaces.index.ensembleAdded(it, e.ns);
     var name: []const u8 = it.ns;
     var i: usize = 1;
     while (i + 1 < args.len) : (i += 2) {
@@ -383,6 +384,9 @@ fn ensemble(it: *Interp, args: []const Value) Error!Value {
     c.* = .{ .name = name, .impl = .{ .native = ensembleCall }, .ctx = e };
     const prev = try cmds.replace(it, name);
     try it.putCommand(a, name, c);
+    // A delete trace of the old command can make the index, so the index
+    // gets the ensemble when the command is in the table (#2696).
+    try it.spaces.index.ensembleAdded(it, e.ns);
     it.epoch += 1;
     try cmds.takeImports(it, name, prev, c);
     return display(it, name);
