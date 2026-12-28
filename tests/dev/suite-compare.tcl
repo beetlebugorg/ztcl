@@ -94,6 +94,26 @@ expect "again: the JIT run stops after the first test" \
     [dev::suite::again a.test a-1 $one [records a.test a-1 pass] -jit] \
     {{FAULT a.test a-2: pass with no JIT, none with -jit, alone too}}
 
+# Several runs alone: a fault differs the same way in each.
+set d1 {FAULT a.test a-1: pass with no JIT, fail with -jit, alone too}
+set d2 {FAULT a.test a-2: fail with no JIT, pass with -jit, alone too}
+set d3 {FAULT a.test a-1: fail with no JIT, pass with -jit, alone too}
+expect "steady: no run" [dev::suite::steady {}] {{} {}}
+expect "steady: one run" [dev::suite::steady [list [list $d1 $d2]]] [list {} [list $d1 $d2]]
+expect "steady: the same in three runs" \
+    [dev::suite::steady [list [list $d1] [list $d1] [list $d1]]] [list {} [list $d1]]
+expect "steady: a test of time passes in the second run" \
+    [dev::suite::steady [list [list $d1 $d2] [list $d2] [list $d1 $d2]]] [list {} [list $d2]]
+expect "steady: the other way in the third run" \
+    [dev::suite::steady [list [list $d1] [list $d1] [list $d3]]] {{} {}}
+set b1 {FAULT a.test a-1: not in the records of the run alone with -jit}
+set b2 {FAULT a.test a-2: pass with no JIT, none with -jit, alone too}
+set b3 {FAULT a.test a-2: none with no JIT, pass with -jit, alone too}
+expect "steady: a broken run is a fault in one run" \
+    [dev::suite::steady [list {} [list $b1 $b2 $d1]]] [list [list $b1 $b2] {}]
+expect "steady: the run with no JIT broke" \
+    [dev::suite::steady [list [list $b3]]] [list [list $b3] {}]
+
 # The records as ./dev suite run -records writes them.
 set path [file join $top .zig-cache suite-compare-[clock milliseconds].tsv]
 file mkdir [file dirname $path]
