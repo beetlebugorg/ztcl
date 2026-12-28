@@ -54,6 +54,7 @@ test {
     _ = @import("qpu/gen.zig");
     _ = @import("qpu/sim.zig");
     _ = @import("uk/pi/v3d.zig");
+    _ = @import("uk/pi/v3d7.zig");
     _ = @import("uk/pi/bootfile.zig");
     _ = @import("uk/pi/sdcard.zig");
     _ = @import("uk/pi/abboot.zig");

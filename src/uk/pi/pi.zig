@@ -20,6 +20,7 @@ pub const uart = @import("pl011.zig");
 pub const mailbox = @import("mailbox.zig");
 pub const fb = @import("fb.zig");
 pub const v3d = @import("v3d.zig");
+pub const v3d7 = @import("v3d7.zig");
 pub const qpu = @import("../../qpu/enc.zig");
 pub const smp = @import("smp.zig");
 pub const linux = @import("linux.zig");

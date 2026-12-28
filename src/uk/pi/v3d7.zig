@@ -86,6 +86,34 @@ const fill_cs = [_]u64{
     0x38002180be03f00d,
 };
 
+/// A program of the chip: its words, and the constants in the order in which
+/// it reads them. An input is a word of the item.
+pub const Program = struct {
+    code: []const u64,
+    consts: []const Const,
+    /// Bits of the shader record.
+    flags: u32 = 0,
+
+    pub const Const = union(enum) { value: u32, input: u8, half_width, half_height };
+};
+/// Programs in the memory of the chip.
+pub const Loaded = struct { list: []const Program, vertex: *const Program, bin_vertex: *const Program, at: [32]u32, vertex_at: u32, bin_vertex_at: u32 };
+
+/// Puts the pixel programs LIST and the two for corners into MEM, which the
+/// chip sees at BASE. They read x and y of a corner, and nothing else.
+pub fn load(mem: []u8, base: u32, list: []const Program, vertex: *const Program, bin_vertex: *const Program) Loaded {
+    var l: List = .{ .mem = mem, .base = base };
+    var r: Loaded = .{ .list = list, .vertex = vertex, .bin_vertex = bin_vertex, .at = @splat(0), .vertex_at = 0, .bin_vertex_at = 0 };
+    for (list, r.at[0..list.len]) |p, *a| a.* = l.program(p.code);
+    r.vertex_at = l.program(vertex.code);
+    r.bin_vertex_at = l.program(bin_vertex.code);
+    l.put(&@as([128]u8, @splat(0)));
+    return r;
+}
+
+/// A rectangle for a program, with the words that it reads.
+pub const Item = struct { rect: [4]u16, program: u8, uniforms: []const u32 };
+
 const List = struct {
     mem: []u8,
     base: u32,
@@ -107,11 +135,27 @@ const List = struct {
         l.int(u32, @bitCast(v));
     }
     /// Stores the tile as rows of 32-bit pixels.
-    fn store(l: *List, t: Target) void {
-        l.put(&.{ 0x1d, 0x00, 0xb0, if (t.bgra) 0x11 else 0x01 });
+    fn store(l: *List, t: Target, kind: Kind) void {
+        l.put(&.{ 0x1d, 0x00 });
+        l.put(if (kind == .fills) &.{ 0xb0, if (t.bgra) 0x11 else 0x01 } else &.{ 0x20, if (t.bgra) 0x12 else 0x02 });
         // The stride begins at bit 28, and the height (0) at bit 48.
         l.int(u40, @as(u40, t.stride) << 4);
         l.int(u32, t.addr);
+    }
+    fn program(l: *List, code: []const u64) u32 {
+        const at = l.alignTo(16);
+        for (code) |x| l.int(u64, x);
+        return at;
+    }
+    fn constants(l: *List, p: *const Program, in: []const u32, t: Target) u32 {
+        const at = l.alignTo(4);
+        for (p.consts) |c| switch (c) {
+            .value => |v| l.int(u32, v),
+            .input => |i| l.int(u32, in[i]),
+            .half_width => l.float(@as(f32, @floatFromInt(t.width)) * 32),
+            .half_height => l.float(@as(f32, @floatFromInt(t.height)) * 32),
+        };
+        return at;
     }
     fn alignTo(l: *List, n: usize) u32 {
         while ((l.base + l.at) % n != 0) {
@@ -124,6 +168,10 @@ const List = struct {
         return l.base + @as(u32, @intCast(l.at));
     }
 };
+
+/// The tile memory has fractions for `fills`, and whole numbers for `items`,
+/// whose programs read it.
+const Kind = enum { fills, items };
 
 fn tiles(n: u32) u32 {
     return (n + 63) / 64;
@@ -147,8 +195,6 @@ pub fn build(mem: []u8, base: u32, t: Target, clear: [4]u8, fills: []const Fill)
     var l: List = .{ .mem = mem, .base = base };
     const w: f32 = @floatFromInt(t.width);
     const h: f32 = @floatFromInt(t.height);
-    const tw = tiles(t.width);
-    const th = tiles(t.height);
 
     // The programs. The chip reads some words ahead, so zeros follow.
     const fs = l.alignTo(16);
@@ -191,13 +237,64 @@ pub fn build(mem: []u8, base: u32, t: Target, clear: [4]u8, fills: []const Fill)
     l.int(u32, corners + 8);
     l.put(&.{ 0x50, 0x40, 0, 0, 12, 0, 0, 0, 0xff, 0xff, 0xff, 0 });
 
+    return lists(&l, t, .fills, clear, record | 2, fills.len);
+}
+
+/// The bytes of memory for a job with N items.
+pub fn itemsSize(t: Target, n: usize) usize {
+    return size(t, 0) + n * 384;
+}
+
+/// Writes a job into MEM as `build` does, which draws ITEMS in their order
+/// with their programs. MEM has `itemsSize` bytes.
+pub fn buildItems(mem: []u8, base: u32, t: Target, clear: [4]u8, programs: *const Loaded, items: []const Item) Job {
+    std.debug.assert(base % 4096 == 0 and mem.len >= itemsSize(t, items.len));
+    std.debug.assert(t.width > 0 and t.height > 0 and t.width <= 4096 and t.height <= 4096);
+    var l: List = .{ .mem = mem, .base = base };
+    const w: f32 = @floatFromInt(t.width);
+    const h: f32 = @floatFromInt(t.height);
+    const vs_const = l.constants(programs.vertex, &.{}, t);
+    const cs_const = l.constants(programs.bin_vertex, &.{}, t);
+    const first = l.alignTo(record_step);
+    // The records come first, one after the other.
+    var rec = l;
+    l.at += items.len * record_step;
+    for (items) |it| {
+        const p = &programs.list[it.program];
+        const consts = l.constants(p, it.uniforms, t);
+        const corners = l.here();
+        const x0 = @as(f32, @floatFromInt(it.rect[0])) * 2 / w - 1;
+        const y0 = @as(f32, @floatFromInt(it.rect[1])) * 2 / h - 1;
+        const x1 = @as(f32, @floatFromInt(it.rect[2])) * 2 / w - 1;
+        const y1 = @as(f32, @floatFromInt(it.rect[3])) * 2 / h - 1;
+        for ([_]f32{ x0, y0, x1, y0, x0, y1, x1, y1 }) |v| l.float(v);
+        rec.int(u32, 0x00203002 | p.flags);
+        rec.int(u32, 0x00010001);
+        for ([_]u32{ programs.at[it.program] | 1, consts, programs.vertex_at | 3, vs_const, programs.bin_vertex_at | 3, cs_const }) |x| rec.int(u32, x);
+        rec.int(u32, corners);
+        rec.put(&.{ 0x0a, 0x22, 0, 0, 8, 0, 0, 0, 0xff, 0xff, 0xff, 0 });
+        rec.put(&@as([record_step - 48]u8, @splat(0)));
+    }
+    return lists(&l, t, .items, clear, first | 1, items.len);
+}
+const record_step = 64;
+
+/// The lists of the binner and the renderer. RECORD is the first shader
+/// record and its count of inputs, and N the count of rectangles.
+fn lists(l: *List, t: Target, kind: Kind, clear: [4]u8, record: u32, n: usize) Job {
+    const mem = l.mem;
+    const w: f32 = @floatFromInt(t.width);
+    const h: f32 = @floatFromInt(t.height);
+    const tw = tiles(t.width);
+    const th = tiles(t.height);
+
     // What the renderer does for each tile.
     const each = l.here();
     l.put(&.{ 0x7d, 0x1a }); // its place, and nothing to load
     l.put(&.{ 0x38, 0x02 }); // triangles
     l.op(0x36, u32, 0); // instance 0
     l.put(&.{ 0x15, 0x00 }); // the list of the binner
-    l.store(t);
+    l.store(t, kind);
     l.put(&.{ 0x19, 0x1b, 0x12 }); // clear, end of the tile, return
     const each_end = l.here();
 
@@ -241,11 +338,18 @@ pub fn build(mem: []u8, base: u32, t: Target, clear: [4]u8, fills: []const Fill)
     l.put(&.{ 0x61, 0x63, 0x58, 0x4a, 0 });
     l.op(0x5c, u32, 0);
     l.put(&.{ 0x5b, 0x0f, 0x00, 0x80, 0x3f }); // all samples
-    if (fills.len > 0) {
-        l.put(&.{ 0x47, 0x44 });
-        l.op(0x40, u32, record | 2);
+    if (n > 0) l.put(&.{ 0x47, 0x44 });
+    if (kind == .items) {
+        for (0..n) |i| {
+            l.op(0x40, u32, record + @as(u32, @intCast(i)) * record_step);
+            l.put(&.{ 0x24, 5 }); // a strip of two triangles
+            l.int(u32, 4);
+            l.int(u32, 0);
+        }
+    } else if (n > 0) {
+        l.op(0x40, u32, record);
         l.put(&.{ 0x24, 4 }); // triangles
-        l.int(u32, @intCast(fills.len * 6));
+        l.int(u32, @intCast(n * 6));
         l.int(u32, 0);
     }
     l.put(&.{0x04}); // flush
@@ -257,7 +361,7 @@ pub fn build(mem: []u8, base: u32, t: Target, clear: [4]u8, fills: []const Fill)
     l.int(u16, @intCast(t.width));
     l.int(u16, @intCast(t.height));
     l.put(&.{ 0x40, 0xb0, 0x01 });
-    l.put(&.{ 0x79, 0x02, 0x00, 0x7c, 0x40 }); // 8 bits for each color
+    l.put(&.{ 0x79, 0x02, 0x00, 0x7c, if (kind == .fills) 0x40 else 0xa0 }); // 8 bits for each color
     l.put(&clear);
     l.put(&.{ 0x79, 0x01, 0, 0, 0, 0, 0, 0, 0 });
     l.put(&.{ 0x7e, 0x05 });
