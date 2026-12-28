@@ -2,6 +2,122 @@
 
 ## Unreleased
 
+## v1.0.0-beta.30 (2026-12-28)
+
+This release makes the limits of a child interpreter hold and makes built
+programs much smaller. It adds `ztcl vet`, which finds mistakes before a script
+runs, and `ztcl serve`, a small HTTP server. Update if you run scripts of other
+people, use `ztcl::agent` or `ztcl::code`, or use ztcl on Android.
+
+### Look at these in your own program
+
+- **`eq`, `ne`, `in`, and `ni` have the same rank as `==` and `!=`**, and go
+  from left to right, as in Tcl. `expr {"b" eq "a" == 0}` gives 1 now, and it
+  gave 0. An expression with parentheses gives what it gave before.
+- **Output with no `flush` stays in the buffer**, also on a channel with
+  `-blocking 0` and `-buffering full` or `line`. In beta 29 the event loop sent
+  it. A script that waits for an answer needs a `flush` first, as in Tcl.
+- **The memory limit of a child counts more.** `interp limit CHILD memory` now
+  counts the text of a result and the WebAssembly modules of the child. A child
+  that was close to its limit can reach it now.
+- **A safe child has at most 64 open descriptors**, together with its own
+  children.
+- **`ztcl run` and `ztcl test` stop at a symbolic link** in a path of the
+  project, and at a `main` outside of its folder.
+- **`--mem 64M` means 64 times 1,048,576 bytes.** The options for memory read
+  K, M, and G as units of 1,024.
+- **The first folder of `auto_path` wins** for a package that is in two folders,
+  as in Tcl.
+- **A new socket writes CR LF, as in Tcl.** A program that needs LF sets
+  `-translation lf` or `binary`.
+- **`2>@1` must be the last word of `exec`, as in Tcl.** `exec prog 2>@1 < file`
+  is an error now, and `exec prog < file 2>@1` is right.
+- **`clock scan` with no `-format` reads a date by the rules of Tcl 9.1.** Some
+  short texts, such as `T03:04`, are an error now. Give a `-format` for a text
+  that always has the same form.
+- **On Windows, `exec` looks in the folders of Windows before `PATH`**, as in
+  Tcl. With WSL, `exec bash` starts the `bash.exe` of Windows, and no longer the
+  one of Git. Use the full path for another one.
+
+### Safety
+
+- **A child interpreter over its limit no longer stops the program around it.**
+  A timer or a channel handler of the child that met its limit could end the
+  event loop of the parent. One large command could end the whole program.
+- **A time limit ends a wait** of a socket or a pipe, and no server can hold a
+  TLS channel in a read or an `http` request past its `-timeout`. Two waits
+  still go on: `exec` waits for its programs, and on Windows a write to a pipe
+  can wait. Give `exec` to no script that you do not trust.
+- **The compute limit counts all the work of WebAssembly.** A long loop body
+  counted as one unit, so the limit came far too late.
+- **A model server can no longer run Tcl code in a program that uses
+  `ztcl::agent` or `ztcl::code`.** Update now if you use one of them. Until
+  then, connect only to a server that you trust, over `https` or on your own
+  computer.
+- **`interp cancel` and `thread::cancel -unwind` stop a script in a child**
+  interpreter too, as in Tcl.
+- **A child interpreter that is deleted while it is in use** no longer crashes
+  the program. A script in a child could cause that on purpose, so update if you
+  run scripts of other people.
+- **`gets` on a UTF-16 channel** no longer crashes the program when a line end
+  arrives in two parts. Update if you read UTF-16 from files or connections of
+  others.
+- **A thread keeps the settings of `exec` of its creator**: the list of allowed
+  programs, the time limit, and the environment.
+- **Damaged fonts, PDF, PNG, and JPEG files** give an error, and no longer keep
+  a program busy.
+
+### New
+
+- **`ztcl vet` finds mistakes in Tcl code and runs none of it**: commands that
+  do not exist, wrong counts of arguments, and variables that are never set.
+- **`ztcl lsp` completes commands, options, and variables**, shows the syntax of
+  a command, and gives the findings of `ztcl vet` while you type.
+- **`ztcl serve` answers HTTP requests with a Tcl proc.**
+- **`ztcl doc` shows the full pages** of commands and modules in the terminal.
+- **New modules:** `ztcl::fetch` for downloads with a check, `ztcl::uri`,
+  `ztcl::highlight`, `ztcl::lineedit`, `ztcl::keys`, and `ztcl::service` for
+  systemd.
+- **`ztcl::typeset` and `ztcl::pdf`** take fonts with CFF outlines, write
+  PDF/A-2b, and set margins with kerning. A book as EPUB can carry its fonts.
+
+### Smaller and faster
+
+- **`ztcl build --strip` leaves out what a program does not use.** Without
+  its unused modules, "Hello world" went from 6.8 MB to 3.3 MB, and without the
+  object system, the time zones, and the encodings to 2.27 MB.
+- **Arithmetic on long integers is faster**: an addition of 3,000 digits takes
+  0.6 microseconds, from 75.
+- **`read CHANNEL COUNT` and a `regexp` for a long run**, such as a hash in a
+  text, take a small part of the time. A loop with `lset` is about twice as fast
+  in the second tier of the JIT.
+- **Programs that run for a long time keep less memory**: deleted commands and
+  names, ended coroutines, short parts of long strings, and `zlib` streams give
+  it back.
+- **Slow DNS lookups of one interpreter no longer stop the others.**
+
+### Closer to Tcl
+
+- Many results in channels, `expr`, `lsearch`, `lsort`, `clock`, and error codes
+  are now those of Tcl 9.1. `clock add` was an hour off at some changes to summer
+  time, and `clock scan` when the text named a zone.
+- **Python gets `bytes`** for a byte array of Tcl.
+- **`http` passes the tests of Tcl for persistent connections.**
+- **`coroutine` works on an Intel Mac.**
+
+### Android, iPhone, Windows, and macOS
+
+- **An app on Android finds names on the network**, and an app for x86-64
+  Android no longer ends at its first `open`.
+- **An alarm on Android has the volume of alarms.**
+- **An app on an iPhone or iPad** that prints with `std.debug.print` of Zig no
+  longer ends there.
+- **`close CHAN read` on a socket** no longer loses output on Windows and macOS.
+- **File paths, `env`, and children with a heap of their own** on Windows are
+  as in Tcl.
+
+The folder `changes/1.0.0-beta.30/` has each change.
+
 ## v1.0.0-beta.29 (2026-12-24)
 
 This release moves ztcl closer to Tcl. The network commands and the modules
