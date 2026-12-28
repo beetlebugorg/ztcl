@@ -14,6 +14,32 @@ const ev = @import("testkit.zig").eval;
 const on = builtin.os.tag == .linux;
 const bus = if (on) @import("dbus_linux.zig") else struct {};
 
+/// Starts a private `dbus-daemon`, and returns its address and its process
+/// ID on two lines. The bus has no service files. With the ones of the
+/// computer (`--session`), a call to a name with no owner starts the
+/// installed service, such as the portal of the desktop, and then the
+/// service has the name that a test needs for its fake.
+fn startBus(it: *tcl.Interp) ![]const u8 {
+    var tmp = t.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(t.io, .{ .sub_path = "bus.conf", .data =
+        \\<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN" "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
+        \\<busconfig>
+        \\  <type>session</type>
+        \\  <listen>unix:tmpdir=/tmp</listen>
+        \\  <auth>EXTERNAL</auth>
+        \\  <policy context="default">
+        \\    <allow send_destination="*" eavesdrop="true"/>
+        \\    <allow eavesdrop="true"/>
+        \\    <allow own="*"/>
+        \\  </policy>
+        \\</busconfig>
+        \\
+    });
+    const script = try std.fmt.allocPrint(it.alloc(), "exec /usr/bin/dbus-daemon --config-file=.zig-cache/tmp/{s}/bus.conf --print-address --fork --print-pid", .{tmp.sub_path});
+    return ev(it, script);
+}
+
 test "ztcl::linux is absent by default and comes with the capability linux" {
     var it: tcl.Interp = undefined;
     try it.init(t.allocator);
@@ -86,7 +112,7 @@ test "ztcl::linux::dbus call on a private bus" {
     try it.init(t.allocator);
     defer it.deinit();
     try it.allow(@backingInt(cap.linux) | @backingInt(cap.exec) | @backingInt(cap.channels));
-    const out = try ev(&it, "exec " ++ daemon ++ " --session --print-address --fork --print-pid");
+    const out = try startBus(&it);
     var lines = std.mem.tokenizeScalar(u8, out, '\n');
     const address = lines.next() orelse return error.SkipZigTest;
     const pid = try std.fmt.parseInt(i32, std.mem.trim(u8, lines.next() orelse return error.SkipZigTest, " "), 10);
@@ -94,6 +120,10 @@ test "ztcl::linux::dbus call on a private bus" {
     it.hosts.dbus_session = try it.alloc().dupe(u8, address);
     try t.expectEqualStrings("org.freedesktop.DBus", try ev(&it,
         \\ztcl::linux::dbus call org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus GetNameOwner -signature s org.freedesktop.DBus
+    ));
+    // Only the bus itself: no call can start a service of the computer.
+    try t.expectEqualStrings("org.freedesktop.DBus", try ev(&it,
+        \\ztcl::linux::dbus call org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus ListActivatableNames
     ));
     // A reply with a list, and a call with a time limit.
     try t.expectEqualStrings("1", try ev(&it,
@@ -194,7 +224,7 @@ test "ztcl::linux::settings and screenshot on a fake portal" {
     try it.init(t.allocator);
     defer it.deinit();
     try it.allow(@backingInt(cap.linux) | @backingInt(cap.exec) | @backingInt(cap.channels));
-    const out = try ev(&it, "exec " ++ daemon ++ " --session --print-address --fork --print-pid");
+    const out = try startBus(&it);
     var lines = std.mem.tokenizeScalar(u8, out, '\n');
     const address = lines.next() orelse return error.SkipZigTest;
     const pid = try std.fmt.parseInt(i32, std.mem.trim(u8, lines.next() orelse return error.SkipZigTest, " "), 10);
@@ -280,7 +310,7 @@ test "ztcl::notify on a fake notification server of freedesktop" {
     // No bus.
     it.hosts.dbus_session = "unix:path=/nonexistent/ztcl-bus";
     try t.expectEqualStrings("ZTCL NOTIFY UNAVAILABLE", try ev(&it, "catch {ztcl::notify a}; set ::errorCode"));
-    const out = try ev(&it, "exec " ++ daemon ++ " --session --print-address --fork --print-pid");
+    const out = try startBus(&it);
     var lines = std.mem.tokenizeScalar(u8, out, '\n');
     const address = lines.next() orelse return error.SkipZigTest;
     const pid = try std.fmt.parseInt(i32, std.mem.trim(u8, lines.next() orelse return error.SkipZigTest, " "), 10);
@@ -362,7 +392,7 @@ test "ztcl::open on a fake OpenURI portal: a URL, and a file as a descriptor" {
     defer it.deinit();
     try it.allow(@backingInt(cap.launch) | @backingInt(cap.exec) | @backingInt(cap.channels) | @backingInt(cap.file));
     try tcl.fsroot.setHost(&it);
-    const out = try ev(&it, "exec " ++ daemon ++ " --session --print-address --fork --print-pid");
+    const out = try startBus(&it);
     var lines = std.mem.tokenizeScalar(u8, out, '\n');
     const address = lines.next() orelse return error.SkipZigTest;
     const pid = try std.fmt.parseInt(i32, std.mem.trim(u8, lines.next() orelse return error.SkipZigTest, " "), 10);
@@ -439,7 +469,7 @@ test "ztcl::sysinfo: the states of the systemd units from ListUnits" {
     var x: si.Ctx = .{ .it = &it, .a = a, .opts = .{}, .out = .init(a), .missing = .init(a) };
     // No bus: the reason goes to missing.
     try t.expect(try sl.unitStates(&x, "unix:path=/nonexistent/ztcl-bus") == null);
-    const out = try ev(&it, "exec " ++ daemon ++ " --session --print-address --fork --print-pid");
+    const out = try startBus(&it);
     var lines = std.mem.tokenizeScalar(u8, out, '\n');
     const address = lines.next() orelse return error.SkipZigTest;
     const pid = try std.fmt.parseInt(i32, std.mem.trim(u8, lines.next() orelse return error.SkipZigTest, " "), 10);
@@ -546,7 +576,7 @@ test "ztcl::device services on a fake Avahi daemon" {
     try it.init(t.allocator);
     defer it.deinit();
     try it.allow(@backingInt(cap.exec) | @backingInt(cap.channels));
-    const out = try ev(&it, "exec " ++ daemon ++ " --session --print-address --fork --print-pid");
+    const out = try startBus(&it);
     var lines = std.mem.tokenizeScalar(u8, out, '\n');
     const address = lines.next() orelse return error.SkipZigTest;
     const pid = try std.fmt.parseInt(i32, std.mem.trim(u8, lines.next() orelse return error.SkipZigTest, " "), 10);
