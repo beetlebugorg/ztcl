@@ -536,12 +536,72 @@ pub fn cancelEval(it: *Interp, unwind: bool, text: ?[]const u8) Allocator.Error!
         raise(it, bits, text);
         var next = root.running;
         while (next) |x| : (next = x.run_next) {
-            if (x != it and isBelow(x, it)) raise(x, bits | cancel_bits.inherited, text);
+            // The words of the caller are for `it` only, as in Tcl.
+            if (x != it and isBelow(x, it)) raise(x, bits | cancel_bits.inherited, null);
         }
     }
     if (comptime thread_mod.supported) {
         if (root.worker) |w| thread_mod.wakeWorker(w);
     }
+}
+
+/// `interp cancel` of `it`: an idle interpreter below gives the error at its
+/// next script, as in Tcl (TclSetChildCancelFlags). An `interp eval` in one
+/// above drops these cancels (`dropIdleBelow`). Only the thread of `it` may
+/// call it, as it reads the tables of the children.
+pub fn cancelIdleBelow(it: *Interp, unwind: bool) void {
+    var up: ?*Interp = it;
+    while (up) |p| : (up = p.parent) p.kids_canceled = true;
+    raiseIdle(it, cancel_bits.cancel | cancel_bits.inherited | (if (unwind) cancel_bits.unwind else 0));
+}
+
+fn raiseIdle(it: *Interp, bits: u32) void {
+    var kids = it.children.valueIterator();
+    while (kids.next()) |c| {
+        const x = c.*.it;
+        if (x.active == 0) raise(x, bits, null);
+        x.kids_canceled = true;
+        raiseIdle(x, bits);
+    }
+}
+
+/// An `interp eval` in `it` starts: the cancels that wait in the idle
+/// interpreters below it go, as in Tcl (tclInterp.c, ChildEval).
+pub fn dropIdleBelow(it: *Interp) void {
+    if (!it.kids_canceled) return;
+    it.kids_canceled = false;
+    var kids = it.children.valueIterator();
+    while (kids.next()) |c| {
+        const x = c.*.it;
+        if (x.active == 0) {
+            var buf: [cancel_max]u8 = undefined;
+            _ = x.takeCancel(&buf);
+        }
+        dropIdleBelow(x);
+    }
+}
+
+/// An error of a child comes to `it`. A cancel that waits here too ends with
+/// it, as in Tcl: one cancel gives one error, and a `catch` around the call
+/// takes it. An unwind goes on here, and gives the words of its caller.
+pub fn cancelWithError(it: *Interp) Error!void {
+    const bits = it.cancel_flags.load(.acquire);
+    if (bits & cancel_bits.cancel == 0) return;
+    if (bits & cancel_bits.unwind != 0) {
+        if (it.cancel_len != null and !it.doomed) return it.cancelPoint();
+        it.cancel_unwinding = true;
+    }
+    var buf: [cancel_max]u8 = undefined;
+    // A stop of the thread still waits for its safe point.
+    if (it.takeCancel(&buf).bits & cancel_bits.poke != 0) raise(it, cancel_bits.poke, null);
+}
+
+/// Stops the script of `it` that waits for a call into `it` that ended with
+/// an unwind, or in which `it` was deleted.
+pub fn unwindOuter(it: *Interp) void {
+    if (!it.doomed and !it.cancel_unwinding) return;
+    const words: ?[]const u8 = if (it.doomed) Interp.deleted_text else if (it.unwind_len) |n| it.cancel_buf[0..n] else null;
+    raise(it, cancel_bits.cancel | cancel_bits.unwind | cancel_bits.passed, words);
 }
 
 /// Cancels only the script of `it` itself with an unwind, on the thread
@@ -580,12 +640,7 @@ pub fn startRun(to: *Interp) bool {
         if (p.doomed) continue;
         const bits = p.cancel_flags.load(.acquire) & (cancel_bits.cancel | cancel_bits.unwind);
         if (bits == 0) continue;
-        var buf: [cancel_max]u8 = undefined;
-        spin(&p.cancel_lock);
-        const len = p.cancel_len;
-        if (len) |n| @memcpy(buf[0..n], p.cancel_buf[0..n]);
-        p.cancel_lock.unlock();
-        raise(to, bits | cancel_bits.inherited, if (len) |n| buf[0..n] else null);
+        raise(to, bits | cancel_bits.inherited, null);
         break;
     }
     if (comptime thread_mod.supported) {
@@ -653,7 +708,7 @@ fn raise(it: *Interp, bits: u32, text: ?[]const u8) void {
     if (bits & cancel_bits.cancel != 0) {
         if (text) |t| {
             const n = @min(t.len, cancel_max);
-            @memcpy(it.cancel_buf[0..n], t[0..n]);
+            @memmove(it.cancel_buf[0..n], t[0..n]);
             it.cancel_len = @intCast(n);
         } else it.cancel_len = null;
     }
@@ -688,8 +743,10 @@ pub fn takeCancel(it: *Interp, buf: *[cancel_max]u8) struct { bits: u32, text: ?
     defer it.cancel_lock.unlock();
     const bits = it.cancel_flags.swap(0, .acq_rel);
     if (bits != 0) @atomicStore(usize, &it.mem_limit, it.cancel_mem, .release);
+    if (bits & cancel_bits.unwind != 0) it.unwind_len = null;
     const len = it.cancel_len orelse return .{ .bits = bits, .text = null };
     it.cancel_len = null;
+    if (bits & cancel_bits.unwind != 0) it.unwind_len = len;
     @memcpy(buf[0..len], it.cancel_buf[0..len]);
     return .{ .bits = bits, .text = buf[0..len] };
 }
@@ -699,14 +756,6 @@ pub fn cancelPoint(it: *Interp) Error!void {
     var buf: [cancel_max]u8 = undefined;
     const c = it.takeCancel(&buf);
     if (c.bits & cancel_bits.cancel == 0) return;
-    // Each interpreter above with this cancel gives its error too, or ends
-    // with the one that comes from here.
-    if (c.bits & cancel_bits.inherited != 0) {
-        var up = it.parent;
-        while (up) |p| : (up = p.parent) {
-            if (p.cancel_flags.load(.acquire) != 0) _ = p.cancel_flags.fetchOr(cancel_bits.passed, .acq_rel);
-        }
-    }
     const unwind = c.bits & cancel_bits.unwind != 0;
     const msg: []const u8 = c.text orelse if (unwind) "eval unwound" else "eval canceled";
     if (unwind) it.cancel_unwinding = true;
