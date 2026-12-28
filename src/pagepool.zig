@@ -29,6 +29,13 @@
 //! memory than it needs. A larger heap gets the arenas past the first
 //! ones with the default of the system, and so can use huge pages.
 //!
+//! No run lies next to a multiple of 4 GiB (`nearBorder`, ztcl#2695). A
+//! stack slot can hold the upper half of an old address and a small
+//! number in its lower half: a struct with a 32-bit field wrote only a
+//! part of the slot. The collector reads each word of the stack as an
+//! address, and such a word is an address a little above a multiple of
+//! 4 GiB. A dead list there stayed in the count of the memory limit.
+//!
 //! The pool counts no bytes: the heap charges the bytes of each span to
 //! the counter of the interpreter, so the memory limit sees the same
 //! bytes as with the allocator of the embedder. The records of the
@@ -57,6 +64,19 @@ const words = arena_pages / 64;
 pub const small_heap: usize = 16 << 20;
 /// The longest run of an arena. A longer run is a mapping of its own.
 pub const max_run: usize = 256;
+
+/// The bytes above a multiple of 4 GiB that no run gets. A lower half
+/// that is a count, a line, or a small code is less than this.
+const above_border: u64 = 16 << 20;
+/// The bytes below it, for a lower half that is a small negative number.
+const below_border: u64 = 64 << 10;
+
+/// True when a part of the `len` bytes at `base` is next to a multiple of
+/// 4 GiB, where the half of an old address and a small number point.
+fn nearBorder(base: u64, len: u64) bool {
+    const low = (base +% below_border) & 0xffff_ffff;
+    return low < above_border + below_border or low + len > 1 << 32;
+}
 
 const Arena = struct {
     base: usize,
@@ -111,11 +131,36 @@ pub const Pool = struct {
     /// Each mapping of its own, with the addresses after its run that
     /// `grow` can use (ztcl#1641).
     bigs: std.ArrayList(Big) = .empty,
+    /// The ranges next to a multiple of 4 GiB that `reserve` keeps from
+    /// use. They have no memory, only addresses.
+    border: std.ArrayList(Big) = .empty,
 
     const Big = struct { base: usize, reserved: usize };
 
     pub fn init(gpa: Allocator) Pool {
         return .{ .gpa = gpa };
+    }
+
+    /// `len` bytes of addresses that are not next to a multiple of 4 GiB.
+    /// The system gives a range again after its free, so the pool keeps
+    /// each range that does not fit. A range above 64 MiB stays only until
+    /// the next one is there. A range of 1 GiB or more, and the last try,
+    /// stay where the system puts them.
+    fn reserve(p: *Pool, len: usize) ?usize {
+        if (@sizeOf(usize) < 8 or len >= 1 << 30) return os.reserve(len);
+        var long: ?usize = null;
+        defer if (long) |b| os.release(b, len);
+        // More tries than the arenas of the way over a border.
+        for (0..8) |_| {
+            const base = os.reserve(len) orelse return null;
+            if (!nearBorder(base, len) or long != null) return base;
+            if (len > 64 << 20) {
+                long = base;
+                continue;
+            }
+            p.border.append(p.gpa, .{ .base = base, .reserved = len }) catch return base;
+        }
+        return os.reserve(len);
     }
 
     /// Gives each arena back to the system. Each span must be free, or
@@ -129,6 +174,9 @@ pub const Pool = struct {
         p.arenas = .empty;
         p.bigs.deinit(p.gpa);
         p.bigs = .empty;
+        for (p.border.items) |b| os.release(b.base, b.reserved);
+        p.border.deinit(p.gpa);
+        p.border = .empty;
         p.free_committed = 0;
     }
 
@@ -169,7 +217,7 @@ pub const Pool = struct {
     fn allocBig(p: *Pool, len: usize) ?[*]u8 {
         const reserved = if (@sizeOf(usize) == 8) len * 4 else len;
         p.bigs.ensureUnusedCapacity(p.gpa, 1) catch return null;
-        const mem = os.reserve(reserved) orelse return null;
+        const mem = p.reserve(reserved) orelse return null;
         if (!os.commit(mem, len)) {
             os.release(mem, reserved);
             return null;
@@ -216,7 +264,7 @@ pub const Pool = struct {
     }
 
     fn newArena(p: *Pool) ?*Arena {
-        const base = os.reserve(arena_bytes) orelse return null;
+        const base = p.reserve(arena_bytes) orelse return null;
         if (p.arenas.items.len * arena_bytes < small_heap) os.noHugePages(base, arena_bytes);
         const a = p.gpa.create(Arena) catch {
             os.release(base, arena_bytes);
@@ -568,6 +616,31 @@ fn vmFlags(buf: []u8, addr: usize) ![]const u8 {
         if (in and std.mem.startsWith(u8, line, "VmFlags:")) return line;
     }
     return error.NotFound;
+}
+
+test "pagepool: no run lies next to a multiple of 4 GiB (ztcl#2695)" {
+    const border: u64 = 0x7f54_0000_0000;
+    // The words that a stack held in a wrong count: the upper half of an
+    // old address and a zero, a line, and a small number.
+    for ([_]u64{ 0, 0x3c, 0x7f3d, 0x00ff_ffff }) |low| {
+        try std.testing.expect(nearBorder((border + low) & ~@as(u64, page - 1), page));
+    }
+    // A lower half of -1, and a range across the border.
+    try std.testing.expect(nearBorder(border + 0xffff_f000, page));
+    try std.testing.expect(nearBorder(border - arena_bytes, arena_bytes + page));
+    try std.testing.expect(nearBorder(border - (1 << 20), 2 << 20));
+    // The ranges right after and right before it are good.
+    try std.testing.expect(!nearBorder(border + above_border, arena_bytes));
+    try std.testing.expect(!nearBorder(border - below_border - arena_bytes, arena_bytes));
+    if (!supported or @sizeOf(usize) < 8) return error.SkipZigTest;
+    var p = Pool.init(std.testing.allocator);
+    defer p.deinit();
+    // 6 GiB of addresses in arenas, so one border at least is on the way.
+    // The pool writes to no page, so they hold no memory.
+    for (0..6 << 30 >> 22) |_| {
+        const a = p.newArena() orelse return error.SkipZigTest;
+        try std.testing.expect(!nearBorder(a.base, arena_bytes));
+    }
 }
 
 test "pagepool: a mapping of its own grows at its address" {
