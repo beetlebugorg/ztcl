@@ -161,6 +161,19 @@ test "ztcl::tls socket closes the channel after a failed handshake" {
     try std.testing.expectEqualStrings("1 {ZTCL TLS ERROR unexpected_message} {TLS error: UnexpectedMessage (alert unexpected_message)} 0", try it.str(try it.eval(script)));
 }
 
+test "the script of a module runs at the global level, whatever namespace asks" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    _ = try it.eval("namespace eval web {}");
+    const saved = it.ns;
+    it.setNs("web");
+    try modules.runScript(&it, "namespace eval mine {}; proc mine::go {} {}");
+    try std.testing.expectEqualStrings("web", it.ns);
+    it.setNs(saved);
+    try std.testing.expectEqualStrings("::mine::go {}", try it.str(try it.eval("list [info commands ::mine::*] [info commands ::web::mine::*]")));
+}
+
 test "the package tcl::idna" {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);
