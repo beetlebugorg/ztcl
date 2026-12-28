@@ -148,6 +148,12 @@ check suite-combine core {
     sh [shellQuote [runner]] --allow file,channels --tclsh tests/dev/suite-combine.tcl
 }
 
+# The records of a run of the suite keep a test with a name above ASCII
+# whole on Linux and macOS (ztcl#2610).
+check suite-record core {
+    sh [shellQuote [runner]] --allow file,channels,exec --tclsh tests/dev/suite-record.tcl
+}
+
 # The check of the artifact suite-pages before its files go into the tree.
 check pages-artifact core {
     sh [shellQuote [runner]] --allow file,channels --tclsh tests/dev/pages-artifact.tcl
