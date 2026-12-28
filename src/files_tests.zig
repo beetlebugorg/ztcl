@@ -592,7 +592,9 @@ test "file tildeexpand on Windows: a backslash ends the name of the user (fCmd-3
     try it.setTclVersion(.v9_1);
     try it.allow(@backingInt(tcl.interp.Capability.file));
     try tcl.fsroot.setRoot(&it, ".zig-cache");
-    try std.testing.expectEqualStrings("C:/a C:/a", try it.str(try it.eval("list [file tildeexpand {~\\a}] [file tildeexpand ~/a]")));
+    // The home folder of a root is the drive of the root: D: on
+    // the runners of GitHub.
+    try std.testing.expectEqualStrings("1 1 1", try it.str(try it.eval("set h [file home]; list [regexp {^[A-Za-z]:/$} $h] [string equal [file tildeexpand {~\\a}] ${h}a] [string equal [file tildeexpand ~/a] ${h}a]")));
 }
 
 test "file home, file tildeexpand, and file tempdir of Tcl 9.1 in the root folder" {
