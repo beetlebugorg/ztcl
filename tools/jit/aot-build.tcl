@@ -97,6 +97,18 @@ proc build {path out extra} {
     return [list [expr {!$rc}] $msg]
 }
 
+# Prints the first line where two outputs differ, so that the log of a
+# failure that does not come again still shows it.
+proc firstDiff {want got} {
+    foreach w [split $want \n] g [split $got \n] {
+        if {$w ne $g} {
+            puts "    expected: [string range $w 0 300]"
+            puts "    found:    [string range $g 0 300]"
+            return
+        }
+    }
+}
+
 # The layout record of the `ztcl` program with its last byte changed.
 set rec [string trim [exec $runner --jit-layout]]
 set skew $tmp/skew.hex
@@ -140,10 +152,12 @@ foreach path $paths {
     lassign [runProg [concat [list $runner] $flags [list $path]]] ref - -
     if {$got ne $want} {
         puts "$path: the program with AOT code differs from the program without it"
+        firstDiff $want $got
         incr bad
     }
     if {$sk ne $want || ($nk ne "" && $nk != 0)} {
         puts "$path: the build with a changed layout record gave other output or [expr {$nk eq "" ? "None" : $nk}] AOT functions"
+        firstDiff $want $sk
         incr bad
     }
     if {"aot table=other_layout" ni $skStats} {
