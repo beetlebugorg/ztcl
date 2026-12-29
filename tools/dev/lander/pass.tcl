@@ -1,6 +1,10 @@
 # Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 #
+# Whoever makes the lander load, run, or believe a file that is new to
+# it adds that file to the list of the door of the hub first
+# (server/locked.tcl there), and then to lockGlobs below.
+#
 # One pass of the fast lander on a repository (ztcl#2408):
 #
 # 1. Take the lock of the repository, fetch, and make the worktree
@@ -157,9 +161,7 @@ namespace eval dev::lander {
     # of the hub (server/locked.tcl there), with its reasons: ./dev runs on
     # zig-out/bin/ztcl when it is there, the lander keeps what it knows in
     # .dev/, and the publish job reads the results of the checks from
-    # handoff/. Whoever makes the lander load another file adds it to that
-    # list of the hub first, then here. A pattern of `string match` lets *
-    # match a "/" too.
+    # handoff/. A pattern of `string match` lets * match a "/" too.
     variable lockGlobs {.github/* tools/land.tcl dev dev.cmd tools/dev.tcl tools/dev/* zig-out/* .dev/* handoff/*}
 }
 
