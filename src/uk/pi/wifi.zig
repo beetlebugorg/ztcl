@@ -214,6 +214,14 @@ fn coreReset(core: u32) bool {
     return true;
 }
 
+/// A wait that does not feed the watchdog. The loop of `serve` waits with it:
+/// with `delayUs` there, a chip that said nothing for `chip_mute_limit`
+/// seconds left the board up with no Wi-Fi, and no restart came.
+fn idleUs(us: i64) void {
+    const t0 = timer.monoNow(null);
+    while (timer.monoNow(null) - t0 < us) {}
+}
+
 fn delayUs(us: i64) void {
     const t0 = timer.monoNow(null);
     while (timer.monoNow(null) - t0 < us) {}
@@ -372,7 +380,7 @@ fn f2Send(channel: u8, payload: []const u8) bool {
             if (f.channel == 1) event(f.data);
             if (f.channel == 2) hold(f.data);
         }
-        delayUs(20);
+        idleUs(20);
     }
     @memset(&txbuf, 0);
     const n: u16 = @intCast(total);
@@ -720,7 +728,7 @@ pub fn serve(ssid: []const u8) noreturn {
     while (true) {
         // A wait only when no frame came: a wait after each frame lets
         // the queue of the chip fill, and it drops frames.
-        if (!poll()) delayUs(200);
+        if (!poll()) idleUs(200);
     }
 }
 
@@ -802,12 +810,20 @@ pub fn poll() bool {
         if (getI32(wlc_get_rssi)) |v| {
             rssi = v;
             mute = 0;
+            // The chip lives. The two reads after this one can take a second
+            // each, and then no 64 polls come before the watchdog ends.
+            watchdog.tick();
         } else {
             rssi = 0;
             mute += 1;
         }
-        rate = getI32(wlc_get_rate) orelse 0;
-        pm = getI32(wlc_get_pm) orelse -1;
+        const new_rate = getI32(wlc_get_rate);
+        const new_pm = getI32(wlc_get_pm);
+        // Only the signal strength is missing: the chip still lives. The
+        // board starts again when that lasts for `chip_mute_limit`.
+        if (mute > 0 and mute < chip_mute_limit and (new_rate != null or new_pm != null)) watchdog.tick();
+        rate = new_rate orelse 0;
+        pm = new_pm orelse -1;
         show_which = 1 - show_which;
         var tmp: [220]u8 = undefined;
         setStatus(std.fmt.bufPrint(&show_bufs[show_which], "{s} {s}", .{ serve_ssid, net.describe(&tmp) }) catch "bound");
