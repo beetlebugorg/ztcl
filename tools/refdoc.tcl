@@ -664,7 +664,9 @@ proc refdoc::check {runner {only {}}} {
                     set c [dict get $x code]
                     if {$kind eq "example"} {
                         set want [dict get $x result]
-                        set wout [expr {[dict exists $x output] ? [dict get $x output] : ""}]
+                        # Not with expr: it makes the number 40 of "40\n".
+                        set wout ""
+                        if {[dict exists $x output]} {set wout [dict get $x output]}
                         if {$code ne "0"} {
                             lappend fails "[get $e file]: $where$tag: [list $c] gave the error [list $value]"
                         } elseif {$value ne $want} {
