@@ -94,7 +94,7 @@ check component-example wasi -needs {cargo wasm-tools} {
     set d examples/wasm/component
     set o [file join [env DEV_RUN] component]
     file mkdir $o
-    sh [wasmRust]cargo build --release --target wasm32-unknown-unknown --manifest-path $d/Cargo.toml --target-dir $o/rust
+    sh [wasmRust]cargo build --locked --release --target wasm32-unknown-unknown --manifest-path $d/Cargo.toml --target-dir $o/rust
     sh wasm-tools component new $o/rust/wasm32-unknown-unknown/release/component_plugin.wasm -o $o/rust.wasm
     sh zig build-exe $d/main.zig -target wasm32-freestanding -fno-entry -rdynamic -O ReleaseSmall -femit-bin=$o/core.wasm
     sh wasm-tools component embed --world plugin $d/plugin.wit $o/core.wasm -o $o/embed.wasm
