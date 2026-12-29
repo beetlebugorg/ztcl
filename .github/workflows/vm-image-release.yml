@@ -1,13 +1,14 @@
 name: VM image release
 
-# The signed guest image release (ztcl#312, docs/dev/vm-image.md): on a
-# tag vm-image-v*, or a run by hand from main, the workflow of the guest
-# builds the image and its job manifest-release signs it with the current
-# release key in the environment vm-release. A push of the tag or a run
-# by hand waits for the owner. For a tag, the job publish then makes the
-# GitHub release vm-image-vN, a pre-release, with the signed manifest and
-# its files as assets: `ztcl::vm image fetch` reads those assets, and the
-# artifacts of a run expire after 90 days.
+# The guest image release (ztcl#312, docs/dev/vm-image.md): on a tag
+# vm-image-v*, the workflow of the guest builds the image, the job draft
+# makes a draft release of its files with no signature, and the job publish
+# waits for the owner in the environment vm-release. The owner signs the
+# draft on their own machine (tools/release/sign.tcl VERSION --image) and
+# approves the run. Then tools/release/publish.tcl checks the signatures and
+# makes the draft public, as a pre-release: `ztcl::vm image fetch` reads its
+# files. No job has a signing key. A run by hand builds each file, checks
+# the notes, and makes no draft.
 on:
   push:
     tags: ["vm-image-v*"]
@@ -19,48 +20,56 @@ permissions:
 jobs:
   image:
     uses: ./.github/workflows/vm-guest.yml
-    secrets: inherit
 
-  publish:
+  draft:
     needs: image
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/vm-image-v')
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+      # The build attestations of the files (tools/release/sign.tcl).
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-      - uses: ./.github/actions/setup-zig
-        with:
-          version: "0.17.0"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: vm-image
-          path: rel
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: vm-guest
-          path: arm64
-      # The verifier of ztcl checks the files once more, as a client does,
-      # before they are public.
-      - name: Check with the verifier of ztcl
-        run: zig build vm-image-verify -- "$PWD/rel"
+          path: in
+          pattern: vm-guest*
+      - name: Install Tcl
+        run: command -v tclsh > /dev/null || sudo apt-get install -y -qq tcl > /dev/null
+      # The counter is the number of the run, so it grows with each release.
+      # tools/release/sign.tcl compares it with the public images.
+      - name: Lay out the release
+        run: |
+          set -eu
+          mkdir -p dist
+          cp in/vm-guest/Image dist/arm64-Image
+          cp in/vm-guest/root.img dist/arm64-root.img
+          cp in/vm-guest/tools.img dist/arm64-tools.img
+          cp in/vm-guest/ztcl-agent dist/arm64-ztcl-agent
+          cp in/vm-guest-x86_64/bzImage dist/x86_64-bzImage
+          cp in/vm-guest-x86_64/root.img dist/x86_64-root.img
+          cp in/vm-guest-x86_64/tools.img dist/x86_64-tools.img
+          cp in/vm-guest-x86_64/ztcl-agent dist/x86_64-ztcl-agent
+          version=${GITHUB_REF_NAME#vm-image-v}
+          [ "$GITHUB_REF_TYPE" = tag ] || version="0.0.0-${GITHUB_SHA::12}"
+          tclsh tools/vm-guest/manifest.tcl ztcl-guest "$version" "${GITHUB_RUN_NUMBER}" 0.1.0 \
+            in/vm-guest/arm64.json in/vm-guest-x86_64/x86_64.json > dist/manifest.json
       # The sources and the license texts of the parts, and their section
       # of the notes (docs/dev/vm-image-sources.md). A source that does not
       # match its pin stops the release.
-      - name: Install Tcl
-        run: command -v tclsh > /dev/null || sudo apt-get install -y -qq tcl > /dev/null
       - name: Collect the sources of the parts
         run: tclsh tools/vm-guest/release-sources.tcl src
       - name: Write the notes
         run: |
           set -eu
-          m=rel/manifest.json
-          kv=$(cat arm64/kernel-version)
+          m=dist/manifest.json
+          kv=$(cat in/vm-guest/kernel-version)
           {
             echo "The signed guest image of \`ztcl::vm\`, version $(jq -r .version $m), counter $(jq -r .counter $m), for ztcl $(jq -r .min_ztcl $m) and later."
             echo
             echo "- Kernel: Linux $kv of beetlebugorg/ztcl-guest-kernel."
-            echo "- Signed with the runtime key of ztk (Ed25519, \`16324a5faddaffa1f7d857d826dbe737f439ccd3ae22ac27688cd0c5a8628f9e\`): \`manifest.json.sig\` has the signature of \`manifest.json\` in hex."
+            echo "- Signed with the runtime key of ztk (Ed25519, \`16324a5faddaffa1f7d857d826dbe737f439ccd3ae22ac27688cd0c5a8628f9e\`): \`manifest.json.sig\` has the signature of \`manifest.json\` in hex, and \`SHA256SUMS.sig\` that of \`SHA256SUMS\`, which names each file."
             echo
             echo "| arch | file | SHA-256 |"
             echo "|---|---|---|"
@@ -77,11 +86,60 @@ jobs:
             cat src/sources.md
           } > notes.md
           cat notes.md
-      - name: Publish the release
+      - name: Write SHA256SUMS
+        run: |
+          set -eu
+          cp src/linux-*.tar.xz src/linux-*-COPYING src/linux-*-GPL-2.0 src/linux-*-Linux-syscall-note src/ztcl-guest-kernel-*.tar.gz src/tools-sources.tar.gz dist/
+          (cd dist && sha256sum -- * > ../SHA256SUMS && mv ../SHA256SUMS . && cat SHA256SUMS) | tee -a "$GITHUB_STEP_SUMMARY"
+      # A build attestation of GitHub for each file: the proof that this
+      # workflow made the file at the commit of the tag. sign.tcl gives a
+      # file with no such proof no signature.
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        if: github.event_name == 'push'
+        with:
+          subject-path: dist/*
+      # The files of a public release never change.
+      - name: Draft release
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -eu
+          if draft=$(gh release view "$TAG" --json isDraft --jq .isDraft 2> /dev/null); then
+            if [ "$draft" != true ]; then
+              echo "::error::the release $TAG is public: its files do not change. Make a new version."
+              exit 1
+            fi
+            gh release upload "$TAG" dist/* --clobber
+          else
+            gh release create "$TAG" dist/* --verify-tag --prerelease \
+              --title "ztcl guest image ${TAG#vm-image-v}" --notes-file notes.md --draft
+          fi
+
+  # The run waits here, up to 30 days, until the owner approves the
+  # environment `vm-release`. Without the signatures of the owner it stops,
+  # and the draft stays a draft.
+  publish:
+    needs: draft
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    environment: vm-release
+    permissions:
+      contents: write
+      # The rules of the environment.
+      actions: read
+      attestations: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: ./.github/actions/setup-zig
+        with:
+          version: "0.17.0"
+          use-cache: "false"
+      - name: Check the signatures of the owner and publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" --verify-tag --prerelease \
-            --title "ztcl guest image ${GITHUB_REF_NAME#vm-image-v}" --notes-file notes.md \
-            rel/manifest.json rel/manifest.json.sig rel/arm64-Image rel/arm64-root.img rel/arm64-tools.img rel/arm64-ztcl-agent rel/x86_64-bzImage rel/x86_64-root.img rel/x86_64-tools.img rel/x86_64-ztcl-agent \
-            src/linux-*.tar.xz src/linux-*-COPYING src/linux-*-GPL-2.0 src/linux-*-Linux-syscall-note src/ztcl-guest-kernel-*.tar.gz src/tools-sources.tar.gz
+          set -eu
+          command -v tclsh > /dev/null || sudo apt-get install -y -qq tcl > /dev/null
+          tclsh tools/release/publish.tcl --image "${GITHUB_REF_NAME#vm-image-v}" "$(git rev-parse HEAD)"
