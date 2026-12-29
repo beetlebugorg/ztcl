@@ -19,7 +19,8 @@
 #    bindings that `zig build bindgen` makes again here from the parent,
 #    byte for byte. It stops when a file has no build attestation of
 #    GitHub from release.yml at that commit (gh attestation verify). It
-#    checks each file against SHA256SUMS (tools/release/verify.zig).
+#    checks each file against SHA256SUMS (tools/release/verify.zig), and
+#    each name in it must be a file of VERSION.
 #    It runs in a git checkout of the repository with zig, for the
 #    bindings.
 # 2. It reads the secret key (64 hex digits) from the output of CMD, for
@@ -175,6 +176,8 @@ if {$image} {
 run zig build-exe tools/release/sign-file.zig -femit-bin=$bin/sign-file
 run zig build-exe tools/release/verify.zig -femit-bin=$bin/verify
 run $bin/verify $dl --unsigned
+# The manifest of an image names its version (imageCounter below).
+if {!$image} { namesFit $dl $version }
 
 if {$keycmd ne ""} {
     if {[catch {exec sh -c $keycmd 2>@ stderr} key]} { die "the key command failed" }

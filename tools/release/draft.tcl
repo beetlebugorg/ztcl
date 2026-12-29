@@ -63,6 +63,24 @@ proc attested {dl repo tag commit workflow} {
     puts "each file of $tag was built by $workflow at $commit"
 }
 
+# Each name in SHA256SUMS must be a file of this version, so the signature
+# of one release fits no other one. The processor or the system stands right
+# behind the version: a file of 1.0.0-beta.29 is no file of 1.0.0.
+proc fitsVersion {name version} {
+    set v [string map {. {\.}} $version]
+    set target {(aarch64|x86_64)-(linux|macos|windows)(-gnu|-musl)?}
+    regexp "^((lib)?ztcl(8\\.6)?-$v-($target|wasm)(\\.symbols)?\\.(tar\\.gz|zip)|ztcl-runtime-$v-(((sdk|speech)-)?$target|docs)\\.gz|ztcl-runtimes-$v\\.json)\$" $name
+}
+proc namesFit {dl version} {
+    set ch [open $dl/SHA256SUMS]
+    set text [string trim [read $ch]]
+    close $ch
+    foreach line [split $text \n] {
+        set name [string range $line 66 end]
+        if {![fitsVersion $name $version]} { die "SHA256SUMS names $name, which is no file of ztcl $version" }
+    }
+}
+
 # The draft can change after the download. GitHub gives the sha256 of each
 # file of a release, so the tools compare the names and the digests of the
 # draft with the files that they checked. The tag can move too, and then
