@@ -25,9 +25,16 @@ proc dev::land::linkCache {wt cache} {
 # the end of a name, as Tcl does, so a file such as `._.` of zig-pkg
 # stays. rd with a \\?\ path then removes the rest. The lanes of a check
 # run in `wt` (WT-lane2 and on, tools/dev/check/lanes.tcl) go too: a run
-# that was stopped, as by stopMainCheck, leaves them.
+# that was stopped, as by stopMainCheck, leaves them. Only a folder with
+# the mark of a lane goes, so a folder of a person with such a name stays.
 proc dev::land::dropTree {wt} {
-    foreach lane [glob -nocomplain -types d $wt-lane\[0-9\]*] {dropTree $lane}
+    foreach lane [glob -nocomplain -types d $wt-lane\[0-9\]*] {
+        if {![catch {dev::read [file join $lane .git]} text]
+            && [regexp {^gitdir: (.+)$} [string trim $text] -> dir]
+            && [file isfile [file join [file normalize [file join $lane $dir]] dev-lane]]} {
+            dropTree $lane
+        }
+    }
     if {![file exists $wt]} return
     catch {dev::git worktree remove --force $wt}
     catch {file delete -force $wt}

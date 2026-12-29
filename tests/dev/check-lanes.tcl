@@ -23,6 +23,7 @@ set root [file join $top .zig-cache check-lanes-[pid]]
 file delete -force $root
 file mkdir $root
 namespace eval dev {
+    proc fail {text} {error $text}
     proc path {args} {file join $::root {*}$args}
     proc read {p} {set f [open $p r]; try {::read $f} finally {close $f}}
     proc write {p text {mode w}} {set f [open $p $mode]; puts -nonewline $f $text; close $f}
@@ -71,10 +72,36 @@ set h [dict create name w log $log status $log.status top [pid] limit 1 \
     r [dict create state "" reason "" failed {} peak 0 offset 0 part ""]]
 set h2 [dev::check::poll $h]
 check clock-runs [expr {[dict get $h2 end] == $now + 60000}] 1
-dev::write [file join $waits 123] ""
+dev::write [file join $waits [pid]] ""
 set h2 [dev::check::poll $h]
 check clock-stops [expr {[dict get $h2 end] >= $now + 62000}] 1
 check clock-not-done [dict get $h2 done] 0
+# The mark of a zig that KILL ended: the clock runs, and the mark goes.
+if {$tcl_platform(platform) ne "windows"} {
+    file delete [file join $waits [pid]]
+    dev::write [file join $waits 999997] ""
+    set h2 [dev::check::poll $h]
+    check clock-dead-mark [expr {[dict get $h2 end] == $now + 60000}] 1
+    check clock-dead-mark-gone [glob -nocomplain -directory $waits *] {}
+}
+
+# ---- The lanes: a folder that no run made stays -------------------------
+
+set wt [file join $root tree-lane2]
+file mkdir $wt
+dev::write [file join $wt mine.txt] "the work of a person"
+check lane-foreign [catch {dev::check::dropLane $wt} msg] 1
+check lane-foreign-says [string match "*is in the place of a lane*" $msg] 1
+check lane-foreign-stays [file exists [file join $wt mine.txt]] 1
+# A lane with its mark goes.
+file mkdir [file join $root gd]
+dev::write [file join $wt .git] "gitdir: ../gd\n"
+dev::write [file join $root gd dev-lane] "1\n"
+check lane-is [dev::check::isLane $wt] 1
+dev::check::dropLane $wt
+check lane-gone [file exists $wt] 0
+# No folder: dropLane only prunes.
+check lane-none [catch {dev::check::dropLane $wt}] 0
 
 # ---- The program zig with its slots -------------------------------------
 
@@ -117,6 +144,22 @@ if {$tcl_platform(platform) eq "windows"} {
     dev::write [file join $root zig slots 1 pid] [pid]\n
     dev::write [file join $root zig slots 2 pid] [pid]\n
     check slots-held [catch {exec sh -c "env $words DEV_ZIG_HELD=1 zig build"}] 0
+    # A wait has a limit: with each slot held, zig fails after it.
+    set t0 [clock seconds]
+    check slots-wait-max [catch {exec sh -c "env $words DEV_ZIG_WAIT_MAX=2 zig build"} msg] 1
+    check slots-wait-max-says [string match "*no free slot*" $msg] 1
+    check slots-wait-max-time [expr {[clock seconds] - $t0 < 10}] 1
+    check slots-wait-max-no-mark [glob -nocomplain -directory [file join $root zig wait w] *] {}
+    # A zig stopped while it waits leaves no mark.
+    set code [exec sh -c "env $words zig build & p=\$!; sleep 1.5; kill -TERM \$p; wait \$p; echo \$?" 2>/dev/null]
+    check slots-term $code 143
+    check slots-term-no-mark [glob -nocomplain -directory [file join $root zig wait w] *] {}
+    # A slot with no pid is free again after DEV_ZIG_BARE seconds.
+    file delete -force [file join $root zig slots]
+    file mkdir [file join $root zig slots 1] [file join $root zig slots 2]
+    check slots-bare [catch {exec sh -c "env $words DEV_ZIG_BARE=2 DEV_ZIG_WAIT_MAX=8 zig build"}] 0
+    # It frees the first bare slot, runs in it, and gives it back.
+    check slots-bare-free [file exists [file join $root zig slots 1]] 0
 }
 
 file delete -force $root

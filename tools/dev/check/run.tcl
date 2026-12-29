@@ -95,6 +95,17 @@ proc dev::check::launch {name log limit env {root ""} {waits ""}} {
     return [poll $h]
 }
 
+# True while a zig of the folder `waits` waits for a slot (lanes.tcl):
+# a mark counts while its process lives, as KILL leaves the mark.
+proc dev::check::waiting {waits} {
+    foreach f [glob -nocomplain -directory $waits *] {
+        set p [file tail $f]
+        if {[string is integer -strict $p] && ![catch {exec kill -0 $p 2>/dev/null}]} {return 1}
+        catch {file delete $f}
+    }
+    return 0
+}
+
 # One look at a check that runs: its new records, its memory, its end,
 # and its time limit. Gives the handle, with done 1 when the check ended.
 proc dev::check::poll {h} {
@@ -102,7 +113,7 @@ proc dev::check::poll {h} {
     set r [records $name $log $r]
     set now [clock milliseconds]
     # The clock of the limit stops while the check waits for a build.
-    if {$waits ne "" && [llength [glob -nocomplain -directory $waits *]]} {
+    if {$waits ne "" && [waiting $waits]} {
         set end [expr {$end + $now - $last}]
     }
     set last $now

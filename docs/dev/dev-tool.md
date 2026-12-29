@@ -198,7 +198,9 @@ checks at the same time share `zig-out` or `.dev/out`, where about 20
 checks install with options of their own. The lanes share the Zig cache
 of the tree, and the run removes them at its end, also after a
 failure. `dev::land::dropTree` removes the lanes of a run that was
-stopped.
+stopped. A lane has a mark, the file `dev-lane` in the git folder of its
+worktree, and only a folder with that mark goes: a folder of a person
+named `TREE-lane2` stays, and the run stops with its name.
 
 - A check and the checks that read its output (`-uses`) run in one lane,
   in the order of the table.
@@ -209,7 +211,10 @@ stopped.
   time on the machine. They run at the end, one after another.
 - At most `-builds` runs of zig at the same time (2): a program `zig` at
   the front of the `PATH` of each check waits for a free slot. The time
-  that a check waits does not count against its limit.
+  that a check waits does not count against its limit, while the `zig`
+  that waits lives. A slot is free again when its process is gone, or
+  when it has no pid for 10 s (`DEV_ZIG_BARE`). A wait of more than 30
+  minutes (`DEV_ZIG_WAIT_MAX`, in seconds) fails the check.
 - Each check of the plan gets a result: a check with none fails.
 - A tree with changes that are not committed runs in one lane, and so
   does a run on Windows.

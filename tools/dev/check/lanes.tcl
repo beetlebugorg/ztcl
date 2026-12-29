@@ -111,37 +111,59 @@ proc dev::check::orderUnits {units times} {
 # gets one of DEV_ZIG_COUNT slots, folders of DEV_ZIG_SLOTS that mkdir
 # makes or refuses at once, and gives it back at its end. A zig that
 # zig starts (DEV_ZIG_HELD) needs no slot, so it never waits for its
-# own parent. A slot whose run ended with no clean-up, as after KILL,
-# is free again: its process is gone. While it waits, the file
-# DEV_ZIG_WAIT/PID stops the clock of the limit of the check.
+# own parent. A slot is free again when its process is gone, as after
+# KILL, or when it has no pid for DEV_ZIG_BARE seconds, 10, as when a
+# run was killed right after its mkdir. While it waits, the file DEV_ZIG_WAIT/PID stops the
+# clock of the limit of the check (poll counts it while PID lives). A
+# wait of more than DEV_ZIG_WAIT_MAX seconds, 30 minutes, fails.
 proc dev::check::zigWrapper {} {
     return {#!/bin/sh
 # The zig of a check in a lane of ./dev check run (tools/dev/check/lanes.tcl).
 if [ -n "$DEV_ZIG_HELD" ] || [ -z "$DEV_ZIG_SLOTS" ]; then exec "$DEV_ZIG_REAL" "$@"; fi
 mark="$DEV_ZIG_WAIT/$$"
-mkdir -p "$DEV_ZIG_WAIT" && : > "$mark"
 got=""
+# Before the mark: a stop while it waits leaves no mark and no slot.
+trap 'rm -rf "$mark" ${got:+"$got"}; exit 143' TERM
+trap 'rm -rf "$mark" ${got:+"$got"}; exit 130' INT
+mkdir -p "$DEV_ZIG_WAIT" && : > "$mark"
+start=$(date +%s)
 while [ -z "$got" ]; do
     i=1
     while [ "$i" -le "$DEV_ZIG_COUNT" ]; do
         s="$DEV_ZIG_SLOTS/$i"
         if mkdir "$s" 2>/dev/null; then
-            echo $$ > "$s/pid"
             got=$s
+            echo $$ > "$s/pid"
             break
         fi
         p=$(cat "$s/pid" 2>/dev/null)
-        if [ -n "$p" ] && ! kill -0 "$p" 2>/dev/null; then
-            rm -rf "$s"
-            continue
+        if [ -n "$p" ]; then
+            eval "bare_$i=0"
+            if ! kill -0 "$p" 2>/dev/null; then
+                rm -rf "$s"
+                continue
+            fi
+        else
+            # No pid: count the seconds of this slot with none.
+            eval "bare_$i=\$((\${bare_$i:-0} + 1))"
+            if [ "$(eval echo \$bare_$i)" -ge "${DEV_ZIG_BARE:-10}" ]; then
+                eval "bare_$i=0"
+                rm -rf "$s"
+                continue
+            fi
         fi
         i=$((i + 1))
     done
-    [ -n "$got" ] || sleep 1
+    if [ -z "$got" ]; then
+        if [ $(( $(date +%s) - start )) -ge "${DEV_ZIG_WAIT_MAX:-1800}" ]; then
+            rm -f "$mark"
+            echo "zig: no free slot for a build after ${DEV_ZIG_WAIT_MAX:-1800} s (DEV_ZIG_SLOTS)" >&2
+            exit 1
+        fi
+        sleep 1
+    fi
 done
 rm -f "$mark"
-trap 'rm -rf "$got"; exit 143' TERM
-trap 'rm -rf "$got"; exit 130' INT
 DEV_ZIG_HELD=1 "$DEV_ZIG_REAL" "$@"
 code=$?
 rm -rf "$got"
@@ -168,10 +190,30 @@ proc dev::check::laneTree {top i} {
     file join [file dirname $top] [file tail $top]-lane$i
 }
 
-# Takes away the worktree of a lane, as dev::land::dropTree does.
+# The file in the git folder of a worktree that says that a run of the
+# lanes made it (makeLanes). Its .git is a file "gitdir: FOLDER".
+proc dev::check::laneMark {wt} {
+    if {[catch {dev::read [file join $wt .git]} text]} {return ""}
+    if {![regexp {^gitdir: (.+)$} [string trim $text] -> dir]} {return ""}
+    file join [file normalize [file join $wt $dir]] dev-lane
+}
+
+# True when the folder `wt` is a lane that a run made.
+proc dev::check::isLane {wt} {
+    set mark [laneMark $wt]
+    expr {$mark ne "" && [file isfile $mark]}
+}
+
+# Takes away the worktree of a lane, as dev::land::dropTree does. A
+# folder with that name that no run made stays, and the run stops.
 proc dev::check::dropLane {wt} {
-    catch {dev::git worktree remove --force $wt}
-    catch {file delete -force $wt}
+    if {[file exists $wt] || ![catch {file type $wt}]} {
+        if {![isLane $wt]} {
+            dev::fail "$wt is in the place of a lane, and no run of the lanes made it: move it away, or run with -jobs 1"
+        }
+        catch {dev::git worktree remove --force $wt}
+        catch {file delete -force $wt}
+    }
     catch {dev::git worktree prune}
 }
 
@@ -193,6 +235,7 @@ proc dev::check::makeLanes {n} {
         set wt [laneTree $top $i]
         dropLane $wt
         dev::git worktree add -q --detach $wt $sha
+        dev::write [laneMark $wt] "[pid]\n"
         # The packages that zig fetched: a package fetched again can differ
         # (dev::gate::once).
         if {[file isdirectory [file join $top zig-pkg]]} {
