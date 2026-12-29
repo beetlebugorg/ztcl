@@ -1145,6 +1145,8 @@ fn evalIn(it: *Interp, target: *Interp, words: []const Value, argv: []const Valu
     // other value of the heap that it reads again.
     const mark = try it.beginBodies(argv, &.{@intFromPtr(script)});
     defer it.endProcBody(mark);
+    var unwind: limits.IdleUnwind = .{};
+    unwind.of(target);
     const s = enter(it, target);
     target.gc.token = mark != null;
     const first = markEntry(it, target);
@@ -1155,6 +1157,7 @@ fn evalIn(it: *Interp, target: *Interp, words: []const Value, argv: []const Valu
     if (r) |_| {} else |e| if (e == error.TclError) try evalContext(target);
     const out = if (r) |v| carry(target, it, v) else |e| passErrorAfter(it, target, e);
     leave(it, target, s);
+    unwind.back(target);
     return unlessCanceled(it, out);
 }
 
@@ -2004,7 +2007,11 @@ pub fn createPath(it: *Interp, path: ?Value, safe: bool, strict: bool, ver: inte
         const parts = try it.list(path_args[i]);
         if (parts.len == 0) return it.fail("cannot create an interpreter with an empty path", .{});
         for (parts[0 .. parts.len - 1]) |w| {
-            const c = parent.children.get(try it.str(w)) orelse return it.fail("could not find interpreter \"{s}\"", .{try it.str(path_args[i])});
+            const c = parent.children.get(try it.str(w)) orelse {
+                // Tcl names the path of the parent, with no last word.
+                const up = try it.str(try value.newList(a, parts[0 .. parts.len - 1]));
+                return it.failWord("TCL LOOKUP INTERP", up, "could not find interpreter \"{s}\"", .{up});
+            };
             parent = c.it;
         }
         name = try it.str(parts[parts.len - 1]);
