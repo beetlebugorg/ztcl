@@ -22,6 +22,7 @@
 //! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
+const k_ = @import("kernels.zig");
 
 pub const Error = error{ TooShort, TooLong } || std.mem.Allocator.Error;
 
@@ -37,20 +38,26 @@ pub const Config = struct {
 /// The most samples of one call: 10 minutes at 16 kHz.
 pub const max_samples = 16000 * 600;
 
+/// The most points of the FFT, for the buffers of a thread.
+const max_fft = 512;
+
 pub const Mel = struct {
     cfg: Config,
     /// The mel bank, mels x (n_fft / 2 + 1), row by row.
     bank: []f32,
+    /// The bins [from, to) of each row of the bank that are not 0.
+    span: [][2]u32,
     window: []f64,
     cos: []f64,
     sin: []f64,
 
     pub fn init(gpa: std.mem.Allocator, cfg: Config) !Mel {
-        std.debug.assert(std.math.isPowerOfTwo(cfg.n_fft) and cfg.win <= cfg.n_fft and cfg.mels > 0);
+        std.debug.assert(std.math.isPowerOfTwo(cfg.n_fft) and cfg.n_fft <= max_fft and cfg.win <= cfg.n_fft and cfg.mels > 0);
         const bins = cfg.n_fft / 2 + 1;
         const m: Mel = .{
             .cfg = cfg,
             .bank = try gpa.alloc(f32, cfg.mels * bins),
+            .span = try gpa.alloc([2]u32, cfg.mels),
             .window = try gpa.alloc(f64, cfg.win),
             .cos = try gpa.alloc(f64, cfg.n_fft / 2),
             .sin = try gpa.alloc(f64, cfg.n_fft / 2),
@@ -65,11 +72,18 @@ pub const Mel = struct {
             s.* = @sin(x);
         }
         slaneyBank(m.bank, cfg.mels, bins, @floatFromInt(cfg.rate));
+        for (m.span, 0..) |*sp, j| {
+            const row = m.bank[j * bins ..][0..bins];
+            const lo = std.mem.indexOfNone(f32, row, &.{0}) orelse 0;
+            const hi = if (std.mem.lastIndexOfNone(f32, row, &.{0})) |h| h + 1 else 0;
+            sp.* = .{ @intCast(lo), @intCast(hi) };
+        }
         return m;
     }
 
     pub fn deinit(m: *Mel, gpa: std.mem.Allocator) void {
         gpa.free(m.bank);
+        gpa.free(m.span);
         gpa.free(m.window);
         gpa.free(m.cos);
         gpa.free(m.sin);
@@ -81,46 +95,13 @@ pub const Mel = struct {
     }
 
     /// The normalized features of `x`: frames(x.len) x mels, row by row.
-    pub fn compute(m: *const Mel, gpa: std.mem.Allocator, x: []const f32) Error![]f32 {
+    pub fn compute(m: *const Mel, gpa: std.mem.Allocator, threads: u32, x: []const f32) Error![]f32 {
         const cfg = m.cfg;
         if (x.len > max_samples) return error.TooLong;
         const L = m.frames(x.len);
         if (L < 2) return error.TooShort;
-        const nf = cfg.n_fft;
-        const bins = nf / 2 + 1;
         const out = try gpa.alloc(f32, L * cfg.mels);
-        errdefer gpa.free(out);
-        const re = try gpa.alloc(f64, nf);
-        defer gpa.free(re);
-        const im = try gpa.alloc(f64, nf);
-        defer gpa.free(im);
-        const pow = try gpa.alloc(f64, bins);
-        defer gpa.free(pow);
-        const guard: f64 = std.math.pow(f64, 2, -24);
-        const p: f64 = cfg.preemphasis;
-        const off = (nf - cfg.win) / 2;
-        for (0..L) |t| {
-            @memset(re, 0);
-            @memset(im, 0);
-            const first = @as(i64, @intCast(t * cfg.hop)) - @as(i64, nf / 2) + @as(i64, off);
-            for (0..cfg.win) |i| {
-                const s = first + @as(i64, @intCast(i));
-                if (s < 0 or s >= x.len) continue;
-                const u: usize = @intCast(s);
-                const y: f64 = if (u == 0) x[0] else @as(f64, x[u]) - p * @as(f64, x[u - 1]);
-                // The reference rounds the preemphasis to f32.
-                re[off + i] = @as(f64, @as(f32, @floatCast(y))) * m.window[i];
-            }
-            m.fft(re, im);
-            for (pow, 0..) |*w, k| w.* = re[k] * re[k] + im[k] * im[k];
-            const row = out[t * cfg.mels ..][0..cfg.mels];
-            for (row, 0..) |*o, j| {
-                const b = m.bank[j * bins ..][0..bins];
-                var acc: f64 = 0;
-                for (b, pow) |w, q| acc += @as(f64, w) * q;
-                o.* = @floatCast(@log(acc + guard));
-            }
-        }
+        k_.rowsOn(threads, L, Frames{ .m = m, .x = x, .out = out }, Frames.run);
         // Normalize each mel bin over the frames.
         for (0..cfg.mels) |j| {
             var sum: f64 = 0;
@@ -139,6 +120,50 @@ pub const Mel = struct {
         }
         return out;
     }
+
+    /// The log-mel values of the frames lo..hi, not yet normalized.
+    const Frames = struct {
+        m: *const Mel,
+        x: []const f32,
+        out: []f32,
+
+        fn run(f: Frames, lo: usize, hi: usize) void {
+            const m = f.m;
+            const x = f.x;
+            const cfg = m.cfg;
+            const nf = cfg.n_fft;
+            const bins = nf / 2 + 1;
+            var re_buf: [max_fft]f64 = undefined;
+            var im_buf: [max_fft]f64 = undefined;
+            var pow_buf: [max_fft / 2 + 1]f64 = undefined;
+            const re = re_buf[0..nf];
+            const im = im_buf[0..nf];
+            const pow = pow_buf[0..bins];
+            const guard: f64 = comptime std.math.pow(f64, 2, -24);
+            const p: f64 = cfg.preemphasis;
+            const off = (nf - cfg.win) / 2;
+            for (lo..hi) |t| {
+                @memset(re, 0);
+                @memset(im, 0);
+                const first = @as(i64, @intCast(t * cfg.hop)) - @as(i64, nf / 2) + @as(i64, off);
+                for (0..cfg.win) |i| {
+                    const s = first + @as(i64, @intCast(i));
+                    if (s < 0 or s >= x.len) continue;
+                    const u: usize = @intCast(s);
+                    const y: f64 = if (u == 0) x[0] else @as(f64, x[u]) - p * @as(f64, x[u - 1]);
+                    // The reference rounds the preemphasis to f32.
+                    re[off + i] = @as(f64, @as(f32, @floatCast(y))) * m.window[i];
+                }
+                m.fft(re, im);
+                for (pow, re[0..bins], im[0..bins]) |*w, a, b| w.* = a * a + b * b;
+                for (f.out[t * cfg.mels ..][0..cfg.mels], m.span, 0..) |*o, sp, j| {
+                    var acc: f64 = 0;
+                    for (m.bank[j * bins ..][sp[0]..sp[1]], pow[sp[0]..sp[1]]) |w, q| acc += @as(f64, w) * q;
+                    o.* = @floatCast(@log(acc + guard));
+                }
+            }
+        }
+    };
 
     /// An in-place radix-2 FFT of n_fft points.
     fn fft(m: *const Mel, re: []f64, im: []f64) void {
@@ -223,10 +248,10 @@ test "features: a sine has its peak in the right mel bin" {
     }
     var x: [16000]f32 = undefined;
     for (&x, 0..) |*s, i| s.* = @floatCast(0.5 * @sin(2 * std.math.pi * 1000 * @as(f64, @floatFromInt(i)) / 16000));
-    const f = try m.compute(gpa, &x);
+    const f = try m.compute(gpa, 2, &x);
     defer gpa.free(f);
     try std.testing.expectEqual(@as(usize, 100 * 128), f.len);
-    try std.testing.expectError(error.TooShort, m.compute(gpa, x[0..100]));
+    try std.testing.expectError(error.TooShort, m.compute(gpa, 2, x[0..100]));
     // The bank: each filter has its peak at its center frequency.
     var best: usize = 0;
     const bins = 257;

@@ -400,7 +400,7 @@ pub fn encode(m: *const Model, gpa: std.mem.Allocator, ctx: k.Ctx, fe: []const f
         k.linear(ctx, kk, n, S, L.att.kk, null);
         k.linear(ctx, v, n, S, L.att.v, L.att.v_b);
         const at: k.Attn = .{ .q = q, .k = kk, .v = v, .out = att, .tq = S, .tk = S, .heads = c.enc_heads, .kv_heads = c.enc_heads, .dim = hd, .scratch = scratch };
-        at.run(ctx);
+        k.attention(ctx, &at);
         k.linear(ctx, n, att, S, L.att.o, L.att.o_b);
         for (x, n) |*a, b| a.* += b;
         layernorm(n, x, d, L.ln2);
@@ -498,13 +498,13 @@ pub const Decoder = struct {
             k.linear(s.ctx, s.sk[i][p * d ..][0..d], s.n, 1, L.self.kk, null);
             k.linear(s.ctx, s.sv[i][p * d ..][0..d], s.n, 1, L.self.v, L.self.v_b);
             const a1: k.Attn = .{ .q = s.q, .k = s.sk[i], .v = s.sv[i], .out = s.o, .tq = 1, .tk = p + 1, .heads = c.dec_heads, .kv_heads = c.dec_heads, .dim = hd, .scratch = s.scratch };
-            a1.run(s.ctx);
+            k.attention(s.ctx, &a1);
             k.linear(s.ctx, s.t1, s.o, 1, L.self.o, L.self.o_b);
             for (s.x, s.t1) |*a, b| a.* += b;
             layernorm(s.n, s.x, d, L.ln2);
             k.linear(s.ctx, s.q, s.n, 1, L.cross.q, L.cross.q_b);
             const a2: k.Attn = .{ .q = s.q, .k = s.ck[i], .v = s.cv[i], .out = s.o, .tq = 1, .tk = frames / 2, .heads = c.dec_heads, .kv_heads = c.dec_heads, .dim = hd, .scratch = s.scratch };
-            a2.run(s.ctx);
+            k.attention(s.ctx, &a2);
             k.linear(s.ctx, s.t1, s.o, 1, L.cross.o, L.cross.o_b);
             for (s.x, s.t1) |*a, b| a.* += b;
             layernorm(s.n, s.x, d, L.ln3);

@@ -57,6 +57,15 @@ pub const Options = struct {
     /// nothing for a word of punctuation only. The core has no Unicode
     /// tables, so the caller gives this (`fold.zig`).
     fold: ?*const fn (gpa: std.mem.Allocator, word: []const u8, out: *std.ArrayList(u8)) anyerror!void = null,
+    /// The tokens of a pass over nearly the same audio, which the decoder
+    /// checks in one go. The text does not depend on them. After the pass it
+    /// has the tokens of this one (from the allocator of `transcribe`). Only
+    /// Cohere Transcribe 2 uses it.
+    draft: ?*std.ArrayList(u32) = null,
+    /// Called before each block of the encoder of Cohere Transcribe 2. With
+    /// true, the pass ends with `error.Stopped`.
+    stop: ?*const fn (ctx: ?*anyopaque) bool = null,
+    stop_ctx: ?*anyopaque = null,
 };
 
 pub const Word = struct {
@@ -149,11 +158,12 @@ pub const Model = struct {
 
     /// Turns the big weight matrices into int8 with a scale for each row
     /// (`kernels.quantizeAll`). The int8 copies live in the arena of the
-    /// net. The small matrices still point into the weights.
-    pub fn quantize(m: *Model) error{OutOfMemory}!void {
+    /// net. The small matrices still point into the weights. The work runs
+    /// on at most `threads` threads.
+    pub fn quantize(m: *Model, threads: u32) error{OutOfMemory}!void {
         switch (m.net) {
-            .cohere_asr_v2 => |*c| try k.quantizeAll(c.net.arena.allocator(), &c.net),
-            .whisper => |*w| try k.quantizeAll(w.arena.allocator(), w),
+            .cohere_asr_v2 => |*c| try k.quantizeAll(c.net.arena.allocator(), threads, &c.net),
+            .whisper => |*w| try k.quantizeAll(w.arena.allocator(), threads, w),
         }
         m.int8 = true;
     }
@@ -290,11 +300,13 @@ pub const Model = struct {
     }
 
     fn cohereChunk(m: *const Model, net: *const cohere.Model, mel: *const feat.Mel, gpa: std.mem.Allocator, x: []const f32, o: Options, got: *std.ArrayList(u32), ctc: ?*?[]f32) !void {
-        const ctx: k.Ctx = .{ .threads = o.threads };
+        var room: k.Room = .{ .gpa = gpa };
+        defer room.deinit();
+        const ctx: k.Ctx = .{ .threads = o.threads, .room = &room, .stop = o.stop, .stop_ctx = o.stop_ctx };
         if (x.len < 2 * mel.cfg.hop) return;
         const frames = mel.frames(x.len);
         try charge(o, frames * 300 * 128);
-        const f = try mel.compute(gpa, x);
+        const f = try mel.compute(gpa, o.threads, x);
         defer gpa.free(f);
         try charge(o, net.encoderWork(frames));
         var S: usize = 0;
@@ -307,22 +319,52 @@ pub const Model = struct {
         // the model.
         const secs = x.len / rate + 1;
         const max = @min(net.cfg.dec.max_pos, p.len + 12 * secs + 16);
-        var dec = try cohere.Decoder.init(net, gpa, ctx, mem, S, max);
+        const draft: []const u32 = if (o.draft) |l| l.items else &.{};
+        const wide = @min(max, p.len + draft.len);
+        var dec = try cohere.Decoder.init(net, gpa, ctx, mem, S, max, wide);
         defer dec.deinit();
-        var next: ?u32 = null;
-        for (p, 0..) |t, i| {
-            try charge(o, net.stepWork(S, i));
-            next = dec.step(t, i + 1 == p.len);
+        const feed = try gpa.alloc(u32, wide);
+        defer gpa.free(feed);
+        const best = try gpa.alloc(u32, wide);
+        defer gpa.free(best);
+        // Greedy search with a draft. `next` tokens have to go in: the
+        // prompt, then the last token. The tokens of the draft go in after
+        // them in the same run, and each one that the model gives too is a
+        // token of the text. The run after the first other one starts there
+        // again, so the text is the text of a search with no draft.
+        @memcpy(feed[0..p.len], p);
+        var next = p.len;
+        var from: usize = 0;
+        search: while (dec.pos + next <= max) {
+            const guess = draft[@min(from, draft.len)..][0..@min(draft.len -| from, @min(wide, max - dec.pos) - next)];
+            @memcpy(feed[next..][0..guess.len], guess);
+            const T = next + guess.len;
+            try charge(o, T * net.stepWork(S, dec.pos));
+            const start = dec.pos;
+            const got_now = best[0 .. guess.len + 1];
+            dec.run(feed[0..T], got_now);
+            for (got_now, 0..) |t, i| {
+                if (t == net.cfg.eos) break :search;
+                if (start + next + i >= max) break :search;
+                try got.append(gpa, t);
+                if (i < guess.len and guess[i] == t) continue;
+                // The draft goes on after the same token, if it has it soon.
+                dec.pos = start + next + i;
+                feed[0] = t;
+                next = 1;
+                const rest = draft[@min(from + i, draft.len)..];
+                from = if (std.mem.indexOfScalar(u32, rest[0..@min(rest.len, 8)], t)) |at| draft.len - rest.len + at + 1 else draft.len;
+                break;
+            }
         }
-        while (next) |t| {
-            if (t == net.cfg.eos or dec.pos >= max) break;
-            try got.append(gpa, t);
-            try charge(o, net.stepWork(S, dec.pos));
-            next = dec.step(t, true);
+        try room.check();
+        if (o.draft) |l| {
+            l.clearRetainingCapacity();
+            try l.appendSlice(gpa, got.items);
         }
     }
 
-    fn coherePrompt(m: *const Model, buf: []u32, o: Options) Error![]u32 {
+    pub fn coherePrompt(m: *const Model, buf: []u32, o: Options) Error![]u32 {
         var lang_buf: [32]u8 = undefined;
         const lang = if (o.language) |l| try m.langToken(&lang_buf, l) else "<|unklang|>";
         var mode_buf: [32]u8 = undefined;
@@ -339,7 +381,9 @@ pub const Model = struct {
     }
 
     fn whisperChunk(m: *const Model, net: *const whisper.Model, gpa: std.mem.Allocator, x: []const f32, o: Options, got: *std.ArrayList(u32)) !void {
-        const ctx: k.Ctx = .{ .threads = o.threads };
+        var room: k.Room = .{ .gpa = gpa };
+        defer room.deinit();
+        const ctx: k.Ctx = .{ .threads = o.threads, .room = &room };
         if (x.len < 1600) return;
         try charge(o, net.encoderWork());
         const f = try whisper.features(net, gpa, x);
@@ -377,6 +421,7 @@ pub const Model = struct {
             try charge(o, net.stepWork(dec.pos));
             dec.step(t, true);
         }
+        try room.check();
     }
 
     fn chunkSize(m: *const Model) usize {

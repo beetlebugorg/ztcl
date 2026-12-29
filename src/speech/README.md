@@ -24,7 +24,8 @@ Live text (`$model stream`) is in [stream.zig](stream.zig). It waits for a voice
 | Which models can be downloaded, and the download | the catalog in [speech.tcl](speech.tcl) |
 | Add a family of models | `Family` and `Net` in [speech.zig](speech.zig), with a new file like [whisper.zig](whisper.zig) |
 | How live text reacts to pauses | [stream.zig](stream.zig) |
-| Speed | [kernels.zig](kernels.zig) |
+| Speed | [kernels.zig](kernels.zig), and the inner loops in [matmul.zig](matmul.zig) |
+| Which CPU gets which loops | [cpu.zig](cpu.zig), the `cpu_*.zig` files, and `speechModule` in [build.zig](../../build.zig) |
 | The C library | [capi.zig](capi.zig), with its model in [src/api/speech.zig](../api/speech.zig) |
 
 ## What to watch out for
