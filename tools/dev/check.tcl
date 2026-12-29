@@ -8,6 +8,7 @@
 #   ./dev check run -changed origin/main   the checks of the changed areas
 #   ./dev check run unit fmt               two checks
 #   ./dev check run -area wasm             the checks of one area
+#   ./dev check run -jobs 3                three checks at the same time
 #   ./dev check list                       each check with its area
 #   ./dev check why src/vm.zig             the areas of a file, and why
 #
@@ -115,6 +116,7 @@ foreach a [dict keys $::dev::check::areas] {
     }
 }
 source [file join [file dirname [info script]] check run.tcl]
+source [file join [file dirname [info script]] check lanes.tcl]
 
 source [file join [file dirname [info script]] check changes.tcl]
 source [file join [file dirname [info script]] check plan.tcl]
@@ -135,6 +137,8 @@ dev::sub check run {
     -chrome  ""      "the Chrome or Chromium of the checks in a browser"
     -land    flag    "the checks of ./dev land: with -changed, also unit, wasm-build for a change of src/, check-targets and strip-compile for a change of src/ or build.zig, and not the checks of later"
     -slow    flag    "with -land: also the checks of later"
+    -jobs    ""      "the lanes: checks that run at the same time, each lane a worktree (check/lanes.tcl); 3 with -land, else 1"
+    -builds  2       "with -jobs: the most runs of zig at the same time"
     names... ""      "the checks to run, such as unit fmt"
 } {
     set all [dict keys $::dev::check::checks]
@@ -206,25 +210,56 @@ dev::sub check run {
     }
     set ctx [dict create logs $logs cap $capWords chrome [dev::check::chromePath $chrome]]
     cd [dev::path]
-    set results [dict create]
-    foreach n $skip {dict set results $n skip}
+    # The lanes: 3 for a land, where the tree is a new worktree of the
+    # commit. A tree with changes that are not committed runs in one lane,
+    # as the worktrees of the lanes have only the commit.
+    if {$jobs eq ""} {set jobs [expr {$land ? 3 : 1}]}
+    if {![string is integer -strict $jobs] || $jobs < 1} {dev::fail "-jobs: a number of 1 or more"}
+    if {![string is integer -strict $builds] || $builds < 1} {dev::fail "-builds: a number of 1 or more"}
+    if {$jobs > 1 && $::tcl_platform(platform) eq "windows"} {
+        dev::events::emit note "" "note: one lane: the lanes need sh and links of a Unix host"
+        set jobs 1
+    }
+    if {$jobs > 1 && [dev::git status --porcelain] ne ""} {
+        dev::events::emit note "" "note: one lane: the tree has changes that are not committed"
+        set jobs 1
+    }
     set left 0
     # A temporary folder that a check leaves. Each check gets a temp
     # folder of its own as TMPDIR, so a folder that a daemon of the host
     # makes in the temp folder of the user counts for no check, as on
     # macOS (ztcl#2389). A folder counts when it still exists at the end
     # of the run, so a process of the check may remove it later.
-    set ownTmp [dict create]
-    set i 0
+    set ::dev::check::tmpCount 0
+    if {$jobs > 1} {
+        dev::events::emit note "" "lanes: $jobs, at most $builds runs of zig at the same time"
+        set out [dev::check::runLanes $run $skip $ctx $jobs $builds $stop dev::check::newTmp]
+        set results [dict get $out results]
+        set ownTmp [dict get $out own]
+    } else {
+        set results [dict create]
+        foreach n $skip {dict set results $n skip}
+        set ownTmp [dict create]
+        foreach n $run {
+            if {$n in $skip} continue
+            set dir [dev::check::newTmp $n]
+            dict set ownTmp $dir $n
+            set state [dev::check::runOne $n [dict replace $ctx tmp $dir] $results]
+            dict set results $n $state
+            if {$state eq "fail" && $stop} break
+        }
+    }
+    # Each check of the plan has a result: a check with none, as when the
+    # lane that ran it ended, fails. With -stop, the checks after the
+    # first failure do not run.
     foreach n $run {
-        if {$n in $skip} continue
-        set dir [file join [dev::tmpRoot] zc[pid]-[incr i]]
-        file delete -force $dir
-        file mkdir $dir
-        dict set ownTmp $dir $n
-        set state [dev::check::runOne $n [dict replace $ctx tmp $dir] $results]
-        dict set results $n $state
-        if {$state eq "fail" && $stop} break
+        if {[dict exists $results $n]} continue
+        if {$stop && [llength [dict filter $results value fail]]} {
+            dev::events::emit note $n "not run: -stop"
+            continue
+        }
+        dev::events::emit end $n [list fail 0 "no result: the run lost this check"]
+        dict set results $n fail
     }
     dict for {dir n} $ownTmp {
         # A failed check can keep its folder for the debug, and its
@@ -267,6 +302,15 @@ proc dev::check::withUses {all run} {
         lappend todo {*}[dict get $::dev::check::checks $n uses]
     }
     return [lmap n $all {if {![dict exists $want $n]} continue; set n}]
+}
+
+# A new temp folder for the check `name` (check run).
+proc dev::check::newTmp {name} {
+    variable tmpCount
+    set dir [file join [dev::tmpRoot] zc[pid]-[incr tmpCount]]
+    file delete -force $dir
+    file mkdir $dir
+    return $dir
 }
 
 proc dev::check::stamp {} {

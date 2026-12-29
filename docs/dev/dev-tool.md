@@ -162,7 +162,8 @@ of its fix, and runs again. The command:
    file) and `strip-compile` (the build with each feature left out). It
    leaves the slow
    checks of the list `later` of `tools/dev/check.tcl` to the nightly run
-   of main. `-slow` runs them too.
+   of main. `-slow` runs them too. With `-land` the checks run in three
+   lanes (see "The lanes" below).
 4. Runs each failed check on main too, at the same commit. When each
    failed check fails on main too, the land goes on, and the comment
    names those checks. `GITDIR/dev-land/main-SHA.tsv` keeps the states
@@ -187,6 +188,36 @@ worktree of an agent uses it too, with `--cache-dir`. Agents never delete
 it. The lander prunes the oldest outputs when it has more than 30 GB.
 `-wrap CMD` runs the build and the checks under CMD, such as a slot for
 builds. `-dry` checks and pushes nothing.
+
+### The lanes
+
+`./dev check run -jobs N` runs N checks at the same time; `-land` runs
+three. Each lane is a tree of its own at the commit of the run: the tree
+of the run, and the worktrees `TREE-lane2` and on beside it. So no two
+checks at the same time share `zig-out` or `.dev/out`, where about 20
+checks install with options of their own. The lanes share the Zig cache
+of the tree, and the run removes them at its end, also after a
+failure. `dev::land::dropTree` removes the lanes of a run that was
+stopped. A lane has a mark, the file `dev-lane` in the git folder of its
+worktree, and only a folder with that mark goes: a folder of a person
+named `TREE-lane2` stays, and the run stops with its name.
+
+- A check and the checks that read its output (`-uses`) run in one lane,
+  in the order of the table.
+- The quick checks run first, so a broken one fails the run in its first
+  minutes. Then the longest units run first. The times come from the
+  runs before, in `GITDIR/dev-check-times.tsv`.
+- The checks of the list `alone` of `tools/dev/check/lanes.tcl` measure
+  time on the machine. They run at the end, one after another.
+- At most `-builds` runs of zig at the same time (2): a program `zig` at
+  the front of the `PATH` of each check waits for a free slot. The time
+  that a check waits does not count against its limit, while the `zig`
+  that waits lives. A slot is free again when its process is gone, or
+  when it has no pid for 10 s (`DEV_ZIG_BARE`). A wait of more than 30
+  minutes (`DEV_ZIG_WAIT_MAX`, in seconds) fails the check.
+- Each check of the plan gets a result: a check with none fails.
+- A tree with changes that are not committed runs in one lane, and so
+  does a run on Windows.
 
 The workflow `main-check.yml` runs after each push to main: one build,
 `zig fmt --check`, and the checks of the reference and of the pages. When
@@ -389,6 +420,7 @@ tools/
     check/plan.tcl   ./dev check plan and prove: the jobs and builds of CI.
     check/api.tcl    The procs of a check body (the contract above).
     check/run.tcl    The run of one check: needs, time limit, records.
+    check/lanes.tcl  The run of the checks in lanes (-jobs, -land).
     checks/AREA.tcl  The checks of each area, as Tcl bodies.
     suite.tcl        ./dev suite run and compare: the Tcl test suite, and the tests
                      that differ with the JIT.

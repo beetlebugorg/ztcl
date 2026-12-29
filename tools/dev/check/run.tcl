@@ -62,35 +62,81 @@ proc dev::check::tree {pid} {
 # and records them as events, and it samples the memory of the tree.
 # Gives a dict: state (ok, fail, timeout), reason, failed (the names of
 # the failed cases), and peak (the most resident memory, in KiB).
-proc dev::check::timed {name log limit env} {
+proc dev::check::timed {name log limit env {root ""} {waits ""}} {
+    set h [launch $name $log $limit $env $root $waits]
+    while {![dict get $h done]} {
+        after 500
+        set h [poll $h]
+    }
+    return [dict get $h r]
+}
+
+# Starts one check in a child: the program dev of the tree `root` (the
+# tree of this run when empty). Gives the handle of the run for poll.
+# `waits` is a folder where the child marks the time that it waits for
+# a build of zig (lanes.tcl): that time does not count against the limit.
+# A lane (another tree) has no `ztcl` of its own at its start, and its
+# program dev runs a tclsh of the host: the child gets the program
+# of this run, as each check of the tree of the run does.
+proc dev::check::launch {name log limit env {root ""} {waits ""}} {
+    set prog [shellWord [file join [dev::path] dev]]
+    if {$root ne "" && $root ne [dev::path]} {
+        set prog "[shellWord [info nameofexecutable]] [shellWord [file join $root tools dev.tcl]]"
+    }
     set status $log.status
     file delete $status $status.tmp
-    set command "env $env [shellWord [dev::path dev]] check exec [shellWord $name]"
+    set command "env $env $prog check exec [shellWord $name]"
     set top [exec sh -c {sh -c "$1" > "$2" 2>&1; echo $? > "$3.tmp"; mv "$3.tmp" "$3"} \
         check $command $log $status &]
-    set end [expr {[clock milliseconds] + 1000 * $limit}]
-    set r [dict create state "" reason "" failed {} peak 0 offset 0 part ""]
-    while {![file exists $status]} {
-        set r [records $name $log $r]
-        if {[set kib [treeMemory $top]] > [dict get $r peak]} {dict set r peak $kib}
-        if {[clock milliseconds] >= $end} {
-            set all [tree $top]
-            foreach p $all {catch {exec kill -TERM $p}}
-            after 5000
-            foreach p $all {catch {exec kill -KILL $p}}
-            file delete $status $status.tmp
-            dict set r state timeout
-            dict set r reason "timeout after $limit s"
-            return $r
-        }
-        after 500
+    set now [clock milliseconds]
+    set h [dict create name $name log $log status $status top $top limit $limit \
+        end [expr {$now + 1000 * $limit}] last $now waits $waits done 0 \
+        r [dict create state "" reason "" failed {} peak 0 offset 0 part ""]]
+    return [poll $h]
+}
+
+# True while a zig of the folder `waits` waits for a slot (lanes.tcl):
+# a mark counts while its process lives, as KILL leaves the mark.
+proc dev::check::waiting {waits} {
+    foreach f [glob -nocomplain -directory $waits *] {
+        set p [file tail $f]
+        if {[string is integer -strict $p] && ![catch {exec kill -0 $p 2>/dev/null}]} {return 1}
+        catch {file delete $f}
     }
+    return 0
+}
+
+# One look at a check that runs: its new records, its memory, its end,
+# and its time limit. Gives the handle, with done 1 when the check ended.
+proc dev::check::poll {h} {
+    dict with h {}
     set r [records $name $log $r]
-    set code [string trim [dev::read $status]]
-    file delete $status
-    dict set r state [expr {$code eq "0" ? "ok" : "fail"}]
-    if {$code ne "0" && [dict get $r reason] eq ""} {dict set r reason [lastLine $log]}
-    return $r
+    set now [clock milliseconds]
+    # The clock of the limit stops while the check waits for a build.
+    if {$waits ne "" && [waiting $waits]} {
+        set end [expr {$end + $now - $last}]
+    }
+    set last $now
+    if {[file exists $status]} {
+        set r [records $name $log $r]
+        set code [string trim [dev::read $status]]
+        file delete $status
+        dict set r state [expr {$code eq "0" ? "ok" : "fail"}]
+        if {$code ne "0" && [dict get $r reason] eq ""} {dict set r reason [lastLine $log]}
+        return [dict replace $h r $r done 1 end $end last $last]
+    }
+    if {[set kib [treeMemory $top]] > [dict get $r peak]} {dict set r peak $kib}
+    if {$now >= $end} {
+        set all [tree $top]
+        foreach p $all {catch {exec kill -TERM $p}}
+        after 5000
+        foreach p $all {catch {exec kill -KILL $p}}
+        file delete $status $status.tmp
+        dict set r state timeout
+        dict set r reason "timeout after $limit s"
+        return [dict replace $h r $r done 1 end $end last $last]
+    }
+    return [dict replace $h r $r end $end last $last]
 }
 
 proc dev::check::shellWord {word} {
@@ -192,8 +238,9 @@ proc dev::check::lastLine {path} {
     string range $last 0 69
 }
 
-# Runs one check, prints its line, and gives ok, fail, or skip.
-proc dev::check::runOne {name ctx results} {
+# The reason that a check of the run does not run, or "": a check that
+# it uses was skipped, or the machine lacks a program that it needs.
+proc dev::check::skipReason {name ctx results} {
     variable checks
     set c [dict get $checks $name]
     set why ""
@@ -205,23 +252,26 @@ proc dev::check::runOne {name ctx results} {
     foreach n [dict get $c needs] {
         if {$why eq ""} {set why [missing $n $ctx]}
     }
-    if {$why ne ""} {
-        dev::events::emit end $name [list skip 0 $why]
-        return skip
-    }
+    return $why
+}
+
+# The environment of the child of a check, as words for env.
+proc dev::check::childEnv {name ctx} {
     set logs [dict get $ctx logs]
-    set log [file join $logs $name.log]
     set vars [list DEV_RUN $logs DEV_CHECK $name DEV_CAP [dict get $ctx cap] DEV_CHROME [dict get $ctx chrome]]
     # The temp folder of the check (`check.tcl`).
     if {[dict exists $ctx tmp]} {
         lappend vars TMPDIR [dict get $ctx tmp]
         if {$::tcl_platform(platform) eq "windows"} {lappend vars TEMP [dict get $ctx tmp] TMP [dict get $ctx tmp]}
     }
-    set env [lmap {k v} $vars {shellWord $k=$v}]
-    dev::events::emit start $name $log
-    set start [clock seconds]
-    set r [timed $name $log [dict get $c limit] [join $env]]
-    set secs [expr {[clock seconds] - $start}]
+    # A lane of a run in lanes (lanes.tcl): its number, and its zig.
+    if {[dict exists $ctx lane]} {lappend vars {*}[dict get $ctx lane]}
+    join [lmap {k v} $vars {shellWord $k=$v}]
+}
+
+# Records the end of a check that ran, and gives ok or fail.
+proc dev::check::finishOne {name r secs} {
+    variable checks
     if {[dict get $r peak]} {
         dev::events::emit metric $name [list peak-memory [expr {[dict get $r peak] / 1024}] MiB low]
     }
@@ -229,7 +279,7 @@ proc dev::check::runOne {name ctx results} {
         dev::events::emit end $name [list ok $secs]
         return ok
     }
-    if {[dict get $c kind] eq "measure"} {
+    if {[dict get $checks $name kind] eq "measure"} {
         dev::events::emit note $name "note  $name: [dict get $r reason]"
         dev::events::emit end $name [list ok $secs]
         return ok
@@ -237,4 +287,21 @@ proc dev::check::runOne {name ctx results} {
     dev::events::emit sig $name [signature [dict get $r reason] [dict get $r failed]]
     dev::events::emit end $name [list fail $secs [dict get $r reason]]
     return fail
+}
+
+# Runs one check, prints its line, and gives ok, fail, or skip.
+proc dev::check::runOne {name ctx results} {
+    variable checks
+    set why [skipReason $name $ctx $results]
+    if {$why ne ""} {
+        dev::events::emit end $name [list skip 0 $why]
+        return skip
+    }
+    set log [file join [dict get $ctx logs] $name.log]
+    dev::events::emit start $name $log
+    set start [clock seconds]
+    set root [expr {[dict exists $ctx root] ? [dict get $ctx root] : ""}]
+    set waits [expr {[dict exists $ctx waits] ? [dict get $ctx waits] : ""}]
+    set r [timed $name $log [dict get $checks $name limit] [childEnv $name $ctx] $root $waits]
+    finishOne $name $r [expr {[clock seconds] - $start}]
 }

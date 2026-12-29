@@ -51,6 +51,7 @@ check std-files core {
 # and the suite refuses one without it.
 check check-runner core {
     sh [shellQuote [runner]] --allow file,channels --tclsh tests/dev/check-runner.tcl
+    sh [shellQuote [runner]] --allow file,channels,exec,env --tclsh tests/dev/check-lanes.tcl
 }
 
 # The compare of a run of the suite with no JIT and one with the JIT.

@@ -238,6 +238,10 @@ test "edge: each wait for a peer that says nothing ends at the limit (#2673)" {
     defer h.deinit();
     h.w.it.wait_limit = 150_000;
     for (waits) |path| try h.ends(path, .script_error, "the wait ran past the wall time limit");
+    // /left-open ends well after a TLS handshake with the peer of this test.
+    // In a Debug build on a busy machine the handshake alone can last more
+    // than 150 ms, so this request has a limit of its own.
+    h.w.it.wait_limit = 2_000_000;
     try h.ends("/left-open", .ok, "");
 }
 
