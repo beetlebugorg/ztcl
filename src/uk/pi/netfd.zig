@@ -44,6 +44,11 @@ pub const fd_base: sys.Fd = @import("../../memfs.zig").fd_end;
 const connect_us: i64 = 30_000_000;
 const lookup_us: i64 = 6_000_000;
 const step_us: i64 = 200;
+/// Waits some microseconds. A board with no core for the network does its work
+/// here.
+pub var rest: *const fn (micros: i64) void = smp.rest;
+/// The source of random bytes, which a board can change before `install`.
+pub var random: *const fn (out: []u8) void = rng.fill;
 
 pub const table: sys.NetworkService = .{
     .owns = owns,
@@ -63,7 +68,7 @@ pub fn install() void {
     sys.network_service = &table;
     // The random bytes of TLS. The first call of `io` builds its table,
     // here, while only core 0 runs.
-    procio.bare_random = rng.fill;
+    procio.bare_random = random;
     procio.bare_real_ns = realNs;
     procio.bare_mono_ns = monoNs;
     timer.wall_source = wallUs;
@@ -130,7 +135,7 @@ fn poll(wants: []sys.Want, timeout_ms: i32) void {
         }
         if (any or timeout_ms == 0) return;
         if (timeout_ms > 0 and now() - t0 >= @as(i64, timeout_ms) * 1000) return;
-        smp.rest(step_us);
+        rest(step_us);
     }
 }
 
@@ -157,7 +162,7 @@ fn connectTo(addr: sys.Addr, wait: bool) sys.SockResult {
             tcp.close(id);
             return .{ .err = .{ .name = "ECONNREFUSED", .text = "connection refused" } };
         }
-        smp.rest(step_us);
+        rest(step_us);
     }
     return .{ .fd = fd };
 }
@@ -189,7 +194,7 @@ fn resolve(host: []const u8, out: []sys.Addr) usize {
     defer endWait();
     while (!tcp.resolve(host)) {
         if (now() - t0 >= lookup_us) return 0;
-        smp.rest(step_us);
+        rest(step_us);
     }
     while (true) {
         if (tcp.resolved()) |r| switch (r) {
@@ -201,7 +206,7 @@ fn resolve(host: []const u8, out: []sys.Addr) usize {
             .failed => return 0,
         };
         if (now() - t0 >= lookup_us) return 0;
-        smp.rest(step_us);
+        rest(step_us);
     }
 }
 

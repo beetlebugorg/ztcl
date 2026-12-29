@@ -20,6 +20,7 @@ pub const uart = @import("pl011.zig");
 pub const mailbox = @import("mailbox.zig");
 pub const fb = @import("fb.zig");
 pub const v3d = @import("v3d.zig");
+pub const v3d7 = @import("v3d7.zig");
 pub const qpu = @import("../../qpu/enc.zig");
 pub const smp = @import("smp.zig");
 pub const linux = @import("linux.zig");
@@ -117,7 +118,12 @@ pub fn halt(code: u32) noreturn {
     while (true) asm volatile ("wfe");
 }
 
-pub export fn tclos_exception(index: u64, esr: u64, elr: u64, far: u64) callconv(.c) noreturn {
+// The Pi 5 has its own (`pi5/pi5.zig`), and uses the IP code of this folder.
+comptime {
+    if (@import("builtin").cpu.model != &std.Target.aarch64.cpu.cortex_a76) @export(&tclos_exception, .{ .name = "tclos_exception" });
+}
+
+pub fn tclos_exception(index: u64, esr: u64, elr: u64, far: u64) callconv(.c) noreturn {
     uart.direct();
     printf("tclos: {s} exception from {s}: ESR 0x{x} ELR 0x{x} FAR 0x{x}\n", .{ boot.kinds[index & 3], boot.groups[(index >> 2) & 3], esr, elr, far });
     halt(71);

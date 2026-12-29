@@ -43,6 +43,8 @@ pub const api_dump = @import("api/dump.zig");
 /// The board layer of the Raspberry Pi for an image with no operating
 /// system (ztcl#2440), for an embedder such as the image of ztk.
 pub const pi = @import("uk/pi/pi.zig");
+/// The same for the Raspberry Pi 5. An image takes one of the two.
+pub const pi5 = @import("uk/pi5/pi5.zig");
 /// True when the build has the JIT compiler.
 pub const has_jit: bool = @import("build_options").jit;
 // SQLite (src/sqlite) has no command yet. Its C functions and its OS

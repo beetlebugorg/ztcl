@@ -33,6 +33,11 @@ pub const max_payload = 512 - 12 - 4 - 42;
 /// The function that sends a frame: `send` of the net driver.
 pub var send: ?*const fn (frame: []const u8) bool = null;
 
+/// Takes scripts and kernels from the network, and sends the state of the board
+/// to it: for the work on the Zero. A board for a person turns this off before
+/// the first frame.
+pub var remote = true;
+
 pub var mac: [6]u8 = .{ 0, 0, 0, 0, 0, 0 };
 pub var ip: [4]u8 = .{ 0, 0, 0, 0 };
 pub var mask: [4]u8 = .{ 255, 255, 255, 0 };
@@ -267,12 +272,13 @@ pub fn rx(f: []const u8) void {
     const u = p[hl..tl];
     if (dhcp == .bound and std.mem.readInt(u16, u[2..4], .big) == 5353 and std.mem.readInt(u16, u[0..2], .big) == 53) return tcp.dnsRx(u[8..]);
     if (dhcp == .bound and std.mem.readInt(u16, u[2..4], .big) == 5123 and std.mem.readInt(u16, u[0..2], .big) == 123) return tcp.ntpRx(u[8..]);
+    if (toDhcp(u)) return dhcpRecv(u[8..]);
+    if (!remote) return;
     // A script or a kernel comes only from the host of the image, when
     // the image names one. An address can be false, so this stops a
     // mistake and not an attack.
     const any_host = std.mem.eql(u8, &host, &.{ 0, 0, 0, 0 });
     const dst = std.mem.readInt(u16, u[2..4], .big);
-    if (dst == 68) dhcpRecv(u[8..]);
     if (dst == script_port and dhcp == .bound and (any_host or std.mem.eql(u8, p[12..16], &host))) {
         // One handler for each datagram: an answer can wait for credit, and
         // that wait reads new frames into the buffer of this one.
@@ -286,6 +292,10 @@ pub fn rx(f: []const u8) void {
             evalQuery(f[6..12].*, p[12..16].*, from, d);
         } else kernelChunk(f[6..12].*, p[12..16].*, from, d);
     }
+}
+
+fn toDhcp(u: []const u8) bool {
+    return std.mem.readInt(u16, u[2..4], .big) == 68;
 }
 
 /// The next hop to the host: the host on the link, else the router.
@@ -382,6 +392,7 @@ pub fn tick(now_us: i64) void {
         .bound => {
             if (tcp.link == null) tcp.link = .{ .send = send.?, .arp_request = arpRequest, .mac = &mac, .ip = &ip, .mask = &mask, .router = &router };
             tcp.tick(now_us);
+            if (!remote) return;
             const to_host = !std.mem.eql(u8, &host, &.{ 0, 0, 0, 0 });
             if (to_host and hop_mac == null and now_us >= next_arp) {
                 arpRequest(hop());
@@ -418,7 +429,7 @@ pub fn tick(now_us: i64) void {
 
 /// The state for the status text: the mask, the router, the next hop,
 /// and the counts.
-var socks_buf: [8]u8 = undefined;
+var socks_buf: [tcp.sockets]u8 = undefined;
 const netfd = @import("netfd.zig");
 
 pub fn describe(buf: []u8) []const u8 {

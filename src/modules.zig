@@ -172,12 +172,18 @@ pub fn load(it: *Interp, found: Found, installed: *u64) Error!void {
     if (found.alias) |a| try runScript(it, m.aliases[a].script);
 }
 
-fn runScript(it: *Interp, text: []const u8) Error!void {
+pub fn runScript(it: *Interp, text: []const u8) Error!void {
     if (text.len == 0) return;
     const script = try it.compile(try it.alloc().dupe(u8, text));
+    // The names of the script are global, also when a namespace asks for it.
     const saved = it.frame;
+    const saved_ns = it.ns;
     it.frame = &it.global;
-    defer it.frame = saved;
+    it.setNs("");
+    defer {
+        it.frame = saved;
+        it.setNs(saved_ns);
+    }
     _ = it.evalScript(script) catch |e| switch (e) {
         error.TclReturn => {
             it.ret_code = .ok;

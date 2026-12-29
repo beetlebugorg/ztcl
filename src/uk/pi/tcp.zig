@@ -37,6 +37,7 @@
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");
+const builtin = @import("builtin");
 
 /// The link: the functions and the addresses of `net.zig`. A test gives
 /// its own.
@@ -53,12 +54,15 @@ pub var link: ?Link = null;
 
 /// The most bytes of TCP data in one frame of the driver: 512 bytes, less
 /// the 16 bytes of the chip, 14 of Ethernet, 20 of IP, and 20 of TCP.
-pub const mss: u16 = 512 - 16 - 14 - 20 - 20;
-pub const sockets = 4;
+/// The cable of the Pi 5 takes a full frame.
+pub const mss: u16 = if (cable) 1460 else 512 - 16 - 14 - 20 - 20;
+pub const sockets = if (cable) 16 else 4;
+/// The Pi 5, which has much memory and no chip with small frames.
+const cable = builtin.cpu.arch == .aarch64 and builtin.cpu.model == &std.Target.aarch64.cpu.cortex_a76 and builtin.os.tag == .freestanding;
 // The rings are small: a request of HTTPS is a few KB, and a reply
 // streams through 16 KB at the pace of the reader. 4 sockets take 96 KB.
-const tx_size = 8 * 1024;
-const rx_size = 16 * 1024;
+const tx_size = if (cable) 32 * 1024 else 8 * 1024;
+const rx_size = if (cable) 64 * 1024 else 16 * 1024;
 const max_flight = 8 * @as(u32, mss);
 const first_rto_us: i64 = 1_000_000;
 const max_rto_us: i64 = 8_000_000;
@@ -146,7 +150,7 @@ pub fn peer(id: u8) struct { ip: [4]u8, port: u16 } {
 
 /// One letter for the state of each socket, for the status text:
 /// f free, a asked, s syn sent, o open, c closing, x failed.
-pub fn statesText(out: *[8]u8) []const u8 {
+pub fn statesText(out: *[sockets]u8) []const u8 {
     for (&socks, 0..) |*s, i| out[i] = switch (s.state.load(.acquire)) {
         .free => 'f',
         .asked => 'a',
@@ -245,7 +249,7 @@ fn macOf(l: Link, dst: [4]u8) ?[6]u8 {
 
 // ---- Frames ----
 
-var obuf: [512 - 16]u8 = undefined;
+var obuf: [@as(usize, mss) + 14 + 20 + 20 + 4]u8 = undefined;
 
 fn put16(b: []u8, v: u16) void {
     std.mem.writeInt(u16, b[0..2], v, .big);
