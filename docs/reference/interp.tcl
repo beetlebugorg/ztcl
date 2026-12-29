@@ -85,7 +85,7 @@ command interp {
         error {interp create box} {interpreter named "box" already exists, cannot create} NONE
         error {interp create a b} {wrong # args: should be "interp create ?-safe? ?--? ?path?"} {TCL WRONGARGS}
         error {interp create -bogus} {bad option "-bogus": must be -safe or --} {TCL LOOKUP INDEX option}
-        error {interp create {nope inner}} {could not find interpreter "nope inner"} NONE
+        error {interp create {nope inner}} {could not find interpreter "nope"} {TCL LOOKUP INTERP nope}
         option -safe {
             type flag
             summary {Makes a safe interpreter.}

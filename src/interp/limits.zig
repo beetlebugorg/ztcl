@@ -592,6 +592,36 @@ pub fn dropIdleBelow(it: *Interp) void {
     }
 }
 
+/// The unwind of an `interp cancel -unwind` that waits in an idle
+/// interpreter. It stops the next script before its first command, and it
+/// stays, so each later script gets it too, as in Tcl: only the end of a
+/// script that ran takes it away.
+pub const IdleUnwind = struct {
+    on: bool = false,
+    len: ?u16 = null,
+    buf: [cancel_max]u8 = undefined,
+
+    /// Before the call into `it`.
+    pub fn of(u: *IdleUnwind, it: *Interp) void {
+        if (it.cancel_flags.load(.acquire) == 0 or it.active != 0 or it.doomed) return;
+        spin(&it.cancel_lock);
+        defer it.cancel_lock.unlock();
+        const b = cancel_bits;
+        const bits = it.cancel_flags.load(.acquire) & (b.cancel | b.unwind | b.inherited | b.passed);
+        if (bits != b.cancel | b.unwind) return;
+        u.on = true;
+        const len = it.cancel_len orelse return;
+        u.len = @intCast(len);
+        @memcpy(u.buf[0..len], it.cancel_buf[0..len]);
+    }
+
+    /// After it.
+    pub fn back(u: *const IdleUnwind, it: *Interp) void {
+        if (!u.on or it.doomed or it.cancel_flags.load(.acquire) & cancel_bits.cancel != 0) return;
+        raise(it, cancel_bits.cancel | cancel_bits.unwind, if (u.len) |n| u.buf[0..n] else null);
+    }
+};
+
 /// An error of a child comes to `it`. A cancel that waits here too ends with
 /// it, as in Tcl: one cancel gives one error, and a `catch` around the call
 /// takes it. An unwind goes on here, and gives the words of its caller.

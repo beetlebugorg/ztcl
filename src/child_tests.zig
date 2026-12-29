@@ -1722,6 +1722,53 @@ test "a new child of an interpreter with a waiting cancel runs its scripts (#259
     , "{r u} 0 1 2");
 }
 
+test "an unwind of an idle interpreter ends each later interp eval, as in Tcl" {
+    var it: tcl.Interp = undefined;
+    try it.init(t.allocator);
+    defer it.deinit();
+    it.compute_limit = 50_000_000;
+    try it.allow(@backingInt(tcl.interp.Capability.interp));
+    _ = try it.eval(
+        \\proc fresh {} {catch {interp delete g}; interp create g; interp alias g stop {} interp cancel -unwind g}
+        \\proc e {{s {set x 1}}} {
+        \\    set r [list [catch {interp eval g $s} m o] $m]
+        \\    if {[lindex $r 0]} {lappend r [dict get $o -errorcode]}
+        \\    set r
+        \\}
+    );
+    const halt = "{1 halt {TCL CANCEL IUNWIND halt}}";
+    const two = "{1 two {TCL CANCEL IUNWIND two}}";
+    const cases = [_][2][]const u8{
+        .{ "fresh; interp cancel -unwind g halt; list [e] [e] [e]", halt ++ " " ++ halt ++ " " ++ halt },
+        .{ "fresh; interp cancel -unwind g; e; e", "1 {eval unwound} {TCL CANCEL IUNWIND {eval unwound}}" },
+        // The words of the last cancel count.
+        .{ "fresh; interp cancel -unwind g one; e; interp cancel -unwind g two; list [e] [e]", two ++ " " ++ two },
+        // A new interpreter of the same name has no cancel.
+        .{ "fresh; interp cancel -unwind g; e; fresh; e", "0 1" },
+        // The controls: these end with one script.
+        .{ "fresh; interp cancel g halt; list [e] [e]", "{1 halt {TCL CANCEL ICANCEL halt}} {0 1}" },
+        .{ "fresh; list [e {stop; set a 1}] [e] [e]", "{1 {eval unwound} {TCL CANCEL IUNWIND {eval unwound}}} {0 1} {0 1}" },
+        .{ "fresh; list [e {catch {stop; set a 1}; set b 1}] [e]", "{1 {eval unwound} {TCL CANCEL IUNWIND {eval unwound}}} {0 1}" },
+    };
+    for (cases) |c| try expectCase(&it, c[0], c[1]);
+}
+
+test "interp create names the path of the parent that is missing, as in Tcl" {
+    var it: tcl.Interp = undefined;
+    try it.init(t.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.interp));
+    _ = try it.eval("interp create p; proc c w {list [catch {interp create $w} m o] $m [dict get $o -errorcode]}");
+    const cases = [_][2][]const u8{
+        .{ "c {a b}", "1 {could not find interpreter \"a\"} {TCL LOOKUP INTERP a}" },
+        .{ "c {p {b c} d}", "1 {could not find interpreter \"p {b c}\"} {TCL LOOKUP INTERP {p {b c}}}" },
+        // Only the last word goes, also when the first one is missing.
+        .{ "c {a b c}", "1 {could not find interpreter \"a b\"} {TCL LOOKUP INTERP {a b}}" },
+        .{ "interp create {p q}", "p q" },
+    };
+    for (cases) |c| try expectCase(&it, c[0], c[1]);
+}
+
 test "an old copy of the command of a deleted child only gives an error" {
     var it: tcl.Interp = undefined;
     try it.init(t.allocator);
