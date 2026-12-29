@@ -23,8 +23,11 @@ proc dev::land::linkCache {wt cache} {
 
 # Removes the worktree `wt`. On Windows, `file delete` drops a dot at
 # the end of a name, as Tcl does, so a file such as `._.` of zig-pkg
-# stays. rd with a \\?\ path then removes the rest.
+# stays. rd with a \\?\ path then removes the rest. The lanes of a check
+# run in `wt` (WT-lane2 and on, tools/dev/check/lanes.tcl) go too: a run
+# that was stopped, as by stopMainCheck, leaves them.
 proc dev::land::dropTree {wt} {
+    foreach lane [glob -nocomplain -types d $wt-lane\[0-9\]*] {dropTree $lane}
     if {![file exists $wt]} return
     catch {dev::git worktree remove --force $wt}
     catch {file delete -force $wt}

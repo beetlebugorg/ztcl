@@ -132,10 +132,11 @@ proc dev::ck::exe {path} {
 # another check reads. The stamp keeps the time and the size of the
 # program: when another check installed a `ztcl` of its own there, as
 # `zig build install` with no -Dcext=true does in zig-out, it builds the
-# program again.
+# program again. Each lane of a run (check/lanes.tcl) is a tree of its
+# own, with its own programs, so it has a stamp of its own.
 proc dev::ck::runner {{mode debug}} {
     set exe [exe ztcl]
-    set stamp [file join [env DEV_RUN] .built-$mode]
+    set stamp [file join [env DEV_RUN] .built-$mode[env DEV_LANE]]
     switch -- $mode {
         debug {set prefix [dev::path zig-out]; set opt -Dcext=true}
         safe {set prefix [dev::path .dev out safe]; set opt -Doptimize=ReleaseSafe}
