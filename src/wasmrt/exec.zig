@@ -591,8 +591,13 @@ pub const Store = struct {
 
     /// Uses one compute unit for each 4,096 items of a bulk instruction.
     pub fn bulk(s: *Store, n: u64) Trap!void {
-        var units = n / 4096;
-        if (units == 0) return;
+        const units = n / 4096;
+        if (units != 0) try s.spend(units);
+    }
+
+    /// Uses `count` compute units at once.
+    pub fn spend(s: *Store, count: u64) Trap!void {
+        var units = count;
         while (s.units.* < units) {
             units -= s.units.*;
             s.units.* = 0;

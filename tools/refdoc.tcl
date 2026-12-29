@@ -446,6 +446,19 @@ proc refdoc::lint_node {id where {insub 0}} {
             if {$n ne "-option" && $n ne "--" && ![regexp {^-[A-Z0-9-]+$} $n] && $n ni $names} { lappend problems "$where: the synopsis has $n, and the subcommand has no `option $n`" }
         }
     }
+    # A link of the text names a page of the site, such as
+    # modules/wasm/#components. The site build stops at a link to a
+    # Markdown file or at one that climbs with ../, and the gate of a land
+    # builds no site. Code in backquotes and the examples are no links.
+    foreach k {summary description returns} {
+        if {![has $id $k]} continue
+        foreach {- target} [regexp -all -inline {\]\(([^)\s]+)\)} [regsub -all {`[^`]*`} [get $id $k] x]] {
+            if {[regexp {^[a-z]+:} $target]} continue
+            if {[regexp {\.md(#|$)|(^|/)\.\./} $target]} {
+                lappend problems "$where: the link $target names a file: name the page of the site, such as modules/wasm/#components"
+            }
+        }
+    }
     variable N
     if {[string match *TODO* $N($id)]} { lappend problems "$where: TODO" }
     foreach s [get $id subs] { lappend problems {*}[lint_node $s "$where subcommand [get $s name]"] }
@@ -1553,6 +1566,26 @@ proc refdoc::selftest {} {
         puts "ok a file of declarations loads"
     }
     file delete $path
+    # A link of the text to a Markdown file or up with ../ stops the site
+    # build: lint names it. A page of the site, a link of the web, and a
+    # link in backquotes pass.
+    foreach {what text want} {
+        "a Markdown file" {See [it](../modules/wasm.md#components).} 1
+        "a path up" {See [it](../modules/wasm/).} 1
+        "a page of the site" {See [it](modules/wasm/#components).} 0
+        "the web" {See [it](https://example.org/a.md).} 0
+        "code" {Write `[it](pad.md)` in Markdown.} 0
+    } {
+        writefile $path [list command x "summary {A command.}\ndescription [list $text]"]
+        set got [llength [lsearch -all [lint_node [loadfile $path] x] "*names a file*"]]
+        if {$got == $want} {
+            puts "ok lint and a link to $what: $want"
+        } else {
+            puts "FAIL lint and a link to $what: $got problems, and $want is right"
+            incr fails
+        }
+        file delete $path
+    }
     # The order of the lists of commands (tools/docs/name-order.tcl).
     set want {string string::is String::x ztcl::wasm ztcl::wasm::host ztcl::Watch}
     set got [nameorder [concat {*}[lmap n [lreverse $want] { list $n $n }]]]

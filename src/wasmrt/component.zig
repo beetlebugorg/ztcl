@@ -31,6 +31,7 @@
 const std = @import("std");
 const Allocator = std.mem.Allocator;
 const mod = @import("module.zig");
+const wit = @import("wit.zig");
 const ValType = mod.ValType;
 const Reader = mod.Reader;
 
@@ -43,6 +44,8 @@ pub const max_flat_results = 1;
 /// The most nodes of a type, and the deepest nesting.
 pub const max_nodes = 10_000;
 pub const max_depth = 100;
+/// A type with more names than this has an index of them.
+const few_names = 16;
 /// The most functions of the host, core instances, and links between the
 /// core instances. A short file can name one type or module many times.
 const max_imports = 10_000;
@@ -80,6 +83,12 @@ pub const Def = struct {
     alignment: u32,
     /// The flat core types: at most 17, where 17 is "more than 16".
     flat: []const ValType,
+    /// The offset of each field of a record or a tuple in memory.
+    offsets: []const u32 = &.{},
+    /// The offset of the value of a case in memory.
+    payload: u32 = 0,
+    /// The number of each name, for a type with many names.
+    index: std.StringHashMapUnmanaged(u32) = .empty,
     /// A string or a list is inside, so a value needs a memory.
     pointers: bool = false,
     nodes: u32 = 1,
@@ -91,6 +100,10 @@ pub const FuncDef = struct {
     result: ?Ty,
     /// The flat types of all parameters: at most 17.
     flat: []const ValType,
+    /// The place of the parameters in memory, as the fields of a record.
+    offsets: []const u32,
+    size: u32,
+    alignment: u32,
 };
 
 /// A function that the host gives: `module` is the name of its interface,
@@ -218,7 +231,7 @@ const Decoder = struct {
 
     fn label(d: *Decoder, r: *Reader, names: *Names) Error![]const u8 {
         const s = try d.name(r);
-        if (!isLabel(s)) return invalid(r, "malformed label");
+        if (!wit.isLabel(s)) return invalid(r, "malformed label");
         try d.unique(r, names, s);
         return s;
     }
@@ -227,7 +240,7 @@ const Decoder = struct {
     fn externName(d: *Decoder, r: *Reader, names: *Names) Error![]const u8 {
         const s = try d.a.dupe(u8, try rawExternName(r));
         if (s.len > 0 and s[0] == '[') return unsupported(r, "a resource or an async function");
-        if (!isLabel(s) and !isInterface(s)) return invalid(r, "malformed name");
+        if (!wit.isLabel(s) and !isInterface(s)) return invalid(r, "malformed name");
         try d.unique(r, names, s);
         return s;
     }
@@ -303,13 +316,21 @@ const Decoder = struct {
                 flat[1] = .i32;
                 n = 2;
             },
-            .record => |fs| for (fs) |f| {
-                if (!place(&o, d.part(&o, f.ty))) return invalid(r, "the type is too large");
-                n = join(&flat, n, d.c.defs.items[f.ty].flat);
+            .record => |fs| {
+                const offsets = try d.a.alloc(u32, fs.len);
+                for (fs, offsets) |f, *at| {
+                    at.* = place(&o, d.part(&o, f.ty)) orelse return invalid(r, "the type is too large");
+                    n = join(&flat, n, d.c.defs.items[f.ty].flat);
+                }
+                o.offsets = offsets;
             },
-            .tuple => |ts| for (ts) |x| {
-                if (!place(&o, d.part(&o, x))) return invalid(r, "the type is too large");
-                n = join(&flat, n, d.c.defs.items[x].flat);
+            .tuple => |ts| {
+                const offsets = try d.a.alloc(u32, ts.len);
+                for (ts, offsets) |x, *at| {
+                    at.* = place(&o, d.part(&o, x)) orelse return invalid(r, "the type is too large");
+                    n = join(&flat, n, d.c.defs.items[x].flat);
+                }
+                o.offsets = offsets;
             },
             .flags => |ns| {
                 o.nodes +|= @intCast(ns.len);
@@ -353,6 +374,11 @@ const Decoder = struct {
         if (o.nodes > max_nodes) return unsupported(r, "a type of more than 10,000 parts");
         if (o.depth > max_depth) return unsupported(r, "a type with more than 100 levels");
         o.flat = try d.a.dupe(ValType, flat[0..n]);
+        switch (kind) {
+            .@"enum" => |ns| if (ns.len > few_names) for (ns, 0..) |s, i| try o.index.put(d.a, s, @intCast(i)),
+            .variant => |cs| if (cs.len > few_names) for (cs, 0..) |x, i| try o.index.put(d.a, x.name, @intCast(i)),
+            else => {},
+        }
         return o;
     }
 
@@ -492,12 +518,13 @@ const Decoder = struct {
         var o: Def = .{ .kind = undefined, .size = 0, .alignment = 1, .flat = &.{} };
         var flat: [max_flat_params + 1]ValType = undefined;
         var n: usize = 0;
-        for (params) |f| {
-            if (!place(&o, d.part(&o, f.ty))) return invalid(r, "the type is too large");
+        const offsets = try d.a.alloc(u32, params.len);
+        for (params, offsets) |f, *at| {
+            at.* = place(&o, d.part(&o, f.ty)) orelse return invalid(r, "the type is too large");
             n = join(&flat, n, d.c.defs.items[f.ty].flat);
         }
         if (o.nodes > max_nodes) return unsupported(r, "a type of more than 10,000 parts");
-        try d.c.funcs.append(d.a, .{ .params = params, .result = result, .flat = try d.a.dupe(ValType, flat[0..n]) });
+        try d.c.funcs.append(d.a, .{ .params = params, .result = result, .flat = try d.a.dupe(ValType, flat[0..n]), .offsets = offsets, .size = std.mem.alignForward(u32, o.size, o.alignment), .alignment = o.alignment });
         const id: u32 = @intCast(d.c.funcs.items.len - 1);
         try d.interned.put(d.t, key.items, id);
         return id;
@@ -559,7 +586,7 @@ const Decoder = struct {
             .func => |i| {
                 const ref = try typeAt(r, &d.types, i);
                 if (ref != .func) return invalid(r, "the type is not the type of a function");
-                if (!isLabel(nm)) return invalid(r, "malformed name of a function");
+                if (!wit.isLabel(nm)) return invalid(r, "malformed name of a function");
                 try d.funcs.append(d.t, try d.hostImport(r, "", nm, ref.func));
             },
             .type => |i| try d.types.append(d.t, try typeAt(r, &d.types, i)),
@@ -599,7 +626,7 @@ const Decoder = struct {
                 if (ref != .func or ref.func != f.type) return invalid(r, "the export has another type");
             }
             if (f.src == .import) return unsupported(r, "an export of an import");
-            if (!isLabel(nm)) return invalid(r, "malformed name of a function");
+            if (!wit.isLabel(nm)) return invalid(r, "malformed name of a function");
             try d.funcs.append(d.t, f);
             try d.c.exports.append(d.a, .{ .name = nm, .func = f });
         } else {
@@ -968,11 +995,13 @@ fn coreSort(r: *Reader, s: u8) Error!mod.ExternKind {
     };
 }
 
-/// Puts the part `p` after the bytes of `o`. False past the largest size.
-fn place(o: *Def, p: *const Def) bool {
-    o.size = std.mem.alignForward(u32, o.size, p.alignment) + p.size;
+/// Puts the part `p` after the bytes of `o`. The result is its offset, or
+/// null past the largest size.
+fn place(o: *Def, p: *const Def) ?u32 {
+    const at = std.mem.alignForward(u32, o.size, p.alignment);
+    o.size = at + p.size;
     o.alignment = @max(o.alignment, p.alignment);
-    return o.size < max_size;
+    return if (o.size < max_size) at else null;
 }
 
 /// Adds the flat types `more` after the first `n`, up to 17.
@@ -998,7 +1027,8 @@ pub fn discSize(cases: usize) u32 {
 /// before it.
 fn finishVariant(r: *Reader, o: *Def, cases: usize) Error!void {
     const disc = discSize(cases);
-    const size = std.mem.alignForward(u32, disc, o.alignment) + o.size;
+    o.payload = std.mem.alignForward(u32, disc, o.alignment);
+    const size = o.payload + o.size;
     if (size >= max_size) return invalid(r, "the type is too large");
     o.size = size;
     o.alignment = @max(o.alignment, disc);
@@ -1034,36 +1064,16 @@ fn rawExternName(r: *Reader) Error![]const u8 {
     return s;
 }
 
-/// A label: words of letters and digits with one hyphen between them. A
-/// word has letters of one case, and the first one begins with a letter.
-fn isLabel(s: []const u8) bool {
-    if (s.len == 0 or !std.ascii.isAlphabetic(s[0])) return false;
-    var it = std.mem.splitScalar(u8, s, '-');
-    while (it.next()) |w| {
-        if (w.len == 0) return false;
-        var lower = false;
-        var upper = false;
-        for (w) |ch| switch (ch) {
-            'a'...'z' => lower = true,
-            'A'...'Z' => upper = true,
-            '0'...'9' => {},
-            else => return false,
-        };
-        if (lower and upper) return false;
-    }
-    return true;
-}
-
 /// The name of an interface: `namespace:package/interface@version`.
 fn isInterface(s: []const u8) bool {
     const colon = std.mem.indexOfScalar(u8, s, ':') orelse return false;
-    if (!isLabel(s[0..colon])) return false;
+    if (!wit.isLabel(s[0..colon])) return false;
     const rest = s[colon + 1 ..];
     const slash = std.mem.indexOfScalar(u8, rest, '/') orelse return false;
-    if (!isLabel(rest[0..slash])) return false;
+    if (!wit.isLabel(rest[0..slash])) return false;
     const last = rest[slash + 1 ..];
-    const v = std.mem.indexOfScalar(u8, last, '@') orelse return isLabel(last);
-    if (!isLabel(last[0..v]) or v + 1 == last.len) return false;
+    const v = std.mem.indexOfScalar(u8, last, '@') orelse return wit.isLabel(last);
+    if (!wit.isLabel(last[0..v]) or v + 1 == last.len) return false;
     for (last[v + 1 ..]) |ch| if (!std.ascii.isAlphanumeric(ch) and ch != '.' and ch != '-' and ch != '+') return false;
     return true;
 }

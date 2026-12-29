@@ -668,6 +668,7 @@ pub fn build(b: *std.Build) void {
     test_step.dependOn(&b.addRunArtifact(addTest(b, .{ .root_module = b.createModule(.{
         .root_source_file = b.path("tools/wasm/witgen/witgen.zig"),
         .target = b.graph.host,
+        .imports = &.{.{ .name = "wit", .module = b.createModule(.{ .root_source_file = b.path("src/wasmrt/wit.zig") }) }},
     }) })).step);
     // The table of the Web IDL (#251 task 04): `zig build webidl` writes
     // web/webidl-table.mjs, which is not in git (ztcl#2365). The pages of
@@ -2334,6 +2335,7 @@ fn generatedFiles(b: *std.Build) Generated {
         .root_source_file = b.path("tools/wasm/witgen/main.zig"),
         .target = b.graph.host,
         .optimize = .Debug,
+        .imports = &.{.{ .name = "wit", .module = b.createModule(.{ .root_source_file = b.path("src/wasmrt/wit.zig") }) }},
     }) });
     const witgen_run = b.addRunArtifact(witgen_exe);
     witgen_run.addDirectoryArg(b.path("wit"));

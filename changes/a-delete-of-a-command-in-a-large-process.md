@@ -1,0 +1,2 @@
+<!-- area: Core -->
+- **The delete of a command takes the same time in a large process.** `rename NAME {}` read all commands of the interpreter to find the imports of the command, also for a command that was never imported, and it used compute units for each of them. With 100,000 procs one delete took 1.4 ms, and the delete of all of them 100 seconds. Now it takes 1.3 microseconds and 55 ms: only a command that `namespace import` gave a second name is searched for.

@@ -128,7 +128,7 @@ fn checkTree(t: *const Table, p: *Interp) Fail!void {
             // the safe interpreter of Tcl (not with -strict), or one that
             // `interp expose` gave with its capability.
             const need = c.value_ptr.*.needs;
-            if (x.is_safe and need != 0 and need & ~x.capabilities != 0 and (x.safe_strict or !child_mod.tcl_visible.has(c.key_ptr.*))) {
+            if (x.is_safe and need != 0 and need & ~x.capabilities != 0 and (x.safe_strict or !@import("childsafe.zig").tcl_visible.has(c.key_ptr.*))) {
                 std.debug.print("{s}: visible in a safe child{s}, needs {x}\n", .{ c.key_ptr.*, if (x.safe_strict) " (strict)" else "", need });
                 return error.CapabilityLeak;
             }

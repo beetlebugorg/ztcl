@@ -80,6 +80,18 @@ dev::write [file join $dir main-abc.doc.fail] [join [dev::land::failLines $m doc
 check "a folder named by numbers: nothing new" \
     [dev::land::newFails $dir abc [tree [file join $tmp b4] doc [format $ex 1538-7]] doc] {}
 
+# The check of main after the lands: a check that failed at FROM too
+# excuses only its old cases. A suite check is one check for many files,
+# and a new file below its floor is a new break.
+set suiteMain "##dev case lindex.test ok {pass 90}\n##dev case eval.test fail {pass 30, recorded 31}\n##dev case regexp.test ok {pass 252}\n"
+set m [tree [file join $tmp m5] suite-9.1 $suiteMain]
+dev::write [file join $dir main-abc.suite-9.1.fail] [join [dev::land::failLines $m suite-9.1] \n]\n
+set same [tree [file join $tmp b5] suite-9.1 $suiteMain]
+set drop [tree [file join $tmp b6] suite-9.1 [string map {"regexp.test ok {pass 252}" "regexp.test fail {pass 251, recorded 252}"} $suiteMain]]
+check "sameFails: the same file below its floor is old" [dev::land::sameFails $dir abc $same suite-9.1] suite-9.1
+check "sameFails: one more file below its floor is new" [dev::land::sameFails $dir abc $drop suite-9.1] {}
+check "sameFails: a check with no lines of main is old" [dev::land::sameFails $dir abc $drop wasm-point] wasm-point
+
 # A Zig cache with a manifest of an output that went (#2376): the step
 # fails while h/ has the manifest, and the lander empties h/ once and
 # runs it again. A step that fails for another reason runs once. The

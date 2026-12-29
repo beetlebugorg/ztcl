@@ -540,6 +540,9 @@ proc dev::land::checkMain {from o} {
             set real [lmap n $failed {if {![dict exists $::dev::check::checks $n]} continue; set n}]
             # A check that failed at FROM too is not a new break.
             set onMain [dict keys [dict filter [onMain $dir $from $real [cacheDir] $wrap $dev] value fail]]
+            # A check that failed at FROM excuses only its old failures:
+            # one more file of a suite below its floor makes main red.
+            set onMain [sameFails $dir $from $wt $onMain]
             if {[llength $failed] && [llength $onMain] == [llength $failed]} {set code 0}
         }
     } finally {

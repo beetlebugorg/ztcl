@@ -24,17 +24,24 @@ const value = @import("../value.zig");
 const dict = @import("../dict.zig");
 const Value = value.Value;
 const more = @import("../more.zig");
-const scalar = @import("../scalar.zig");
 const mod = @import("module.zig");
 const exec = @import("exec.zig");
 const component = @import("component.zig");
 const Component = component.Component;
 const Ty = component.Ty;
+const Pass = @import("component_values.zig").Pass;
 const cmds = @import("cmd.zig");
+const Check = @import("component_wit.zig").Check;
+const nameOf = @import("component_wit.zig").nameOf;
 const State = cmds.State;
 
 pub const CompRec = struct {
     c: *Component,
+    /// For each type, its names as Tcl values: the fields of a record, or
+    /// the cases. A call uses these and makes no name.
+    names: []const []const Value = &.{},
+    /// The list that keeps the names in the heap of the interpreter.
+    kept: Value = Value.empty,
     /// The count of instances, alive or deleted.
     uses: u32 = 0,
     deleted: bool = false,
@@ -60,10 +67,19 @@ pub const InstRec = struct {
     busy: bool = false,
     /// A call ended in the middle of the code.
     broken: bool = false,
-    /// The code may not call an import now: its post-return function runs.
+    /// The most bytes of the values of a call, and the bytes that the call
+    /// has left.
+    most: u64 = default_most,
+    left: u64 = 0,
+    /// The code may not call an import now: its post-return function or its
+    /// realloc function runs.
     closed: bool = false,
     next: ?*InstRec = null,
 };
+
+/// The most bytes that the values of one call have in the memory of the
+/// component, in and out. `-most` changes it.
+const default_most = 1 << 20;
 
 const comp_prefix = "wasmcomp";
 const inst_prefix = "wasmcinst";
@@ -85,10 +101,15 @@ pub fn closeAll(gpa: std.mem.Allocator, st: *State) void {
         freeInst(gpa, x);
     }
     for (st.comps.items) |r| if (r) |x| {
-        x.c.deinit();
-        gpa.destroy(x);
+        freeComp(gpa, x);
     };
     st.comps.deinit(gpa);
+}
+
+fn freeComp(gpa: std.mem.Allocator, r: *CompRec) void {
+    gpa.free(r.names);
+    r.c.deinit();
+    gpa.destroy(r);
 }
 
 fn freeInst(gpa: std.mem.Allocator, r: *InstRec) void {
@@ -142,8 +163,8 @@ pub fn delete(it: *Interp, v: Value) Error!void {
         for (st.comps.items) |*x| if (x.* == r) {
             x.* = null;
         };
-        r.c.deinit();
-        gpa.destroy(r);
+        it.release(r.kept);
+        freeComp(gpa, r);
         return;
     }
     const r = try findInst(it, v);
@@ -159,8 +180,21 @@ pub fn delete(it: *Interp, v: Value) Error!void {
 const wasi_help = "In Rust, build the plugin for the target wasm32-unknown-unknown";
 
 pub fn cmdComponent(it: *Interp, argv: []const Value) Error!Value {
-    if (argv.len != 3) return it.wrongArgs("ztcl::wasm component bytes");
+    if (argv.len < 3) return it.wrongArgs("ztcl::wasm component bytes ?-wit text? ?-world name?");
     const bytes = try more.bytesOf(it, argv[2]);
+    var wit_text: ?[]const u8 = null;
+    var world: []const u8 = "";
+    var i: usize = 3;
+    while (i < argv.len) : (i += 2) {
+        const k = try it.str(argv[i]);
+        if (i + 1 >= argv.len) return it.fail("missing value for option \"{s}\"", .{k});
+        if (std.mem.eql(u8, k, "-wit")) {
+            wit_text = try it.str(argv[i + 1]);
+        } else if (std.mem.eql(u8, k, "-world")) {
+            world = try it.str(argv[i + 1]);
+        } else return it.failCode("TCL LOOKUP INDEX option", "bad option \"{s}\": must be -wit or -world", .{k});
+    }
+    if (world.len > 0 and wit_text == null) return it.failCode("ZTCL WASM WIT", "-world needs -wit", .{});
     const st = try cmds.state(it);
     const gpa = cmds.storeAlloc(st);
     var diag: mod.Diag = .{};
@@ -175,11 +209,62 @@ pub fn cmdComponent(it: *Interp, argv: []const Value) Error!Value {
         },
     };
     errdefer c.deinit();
+    if (wit_text) |text| try checkWorld(it, c, text, world);
     const r = try gpa.create(CompRec);
-    r.* = .{ .c = c };
     errdefer gpa.destroy(r);
-    try st.comps.append(gpa, r);
+    r.* = .{ .c = c };
+    const names = try gpa.alloc([]const Value, c.defs.items.len);
+    errdefer gpa.free(names);
+    r.kept = try typeNames(it, c, names);
+    r.names = names;
+    try st.comps.ensureUnusedCapacity(gpa, 1);
+    try it.hold(r.kept);
+    st.comps.appendAssumeCapacity(r);
     return .{ .str = try std.fmt.allocPrint(it.alloc(), comp_prefix ++ "{d}", .{st.comps.items.len - 1}) };
+}
+
+/// Checks the component against the world of `-wit`, before any code runs.
+fn checkWorld(it: *Interp, c: *const Component, text: []const u8, world: []const u8) Error!void {
+    try it.spendUnits(1 + text.len / 64);
+    var k: Check = .{ .a = it.alloc(), .c = c };
+    k.run(text, world) catch |e| return switch (e) {
+        error.OutOfMemory => error.OutOfMemory,
+        error.Wit => it.failCode("ZTCL WASM WIT", "wrong WIT text: {s}", .{k.msg}),
+        error.World => it.failCode("ZTCL WASM COMPONENT WORLD", "{s}", .{k.msg}),
+        error.Unsupported => it.failCode("ZTCL WASM COMPONENT UNSUPPORTED", "{s}, which ztcl does not support", .{k.msg}),
+    };
+}
+
+/// Fills `out` with the names of each type of `c`. The result is the list
+/// that has them all.
+fn typeNames(it: *Interp, c: *const Component, out: [][]const Value) Error!Value {
+    const a = it.alloc();
+    const all = try a.alloc(Value, out.len);
+    for (c.defs.items, all, out) |def, *v, *o| {
+        const l = try a.alloc(Value, switch (def.kind) {
+            .record => |fs| fs.len,
+            .variant => |cs| cs.len,
+            .@"enum", .flags => |ns| ns.len,
+            .result => 2,
+            else => 0,
+        });
+        switch (def.kind) {
+            .record => |fs| for (fs, l) |f, *x| {
+                x.* = try nameValue(it, f.name);
+            },
+            .variant => |cs| for (cs, l) |f, *x| {
+                x.* = try nameValue(it, f.name);
+            },
+            .@"enum", .flags => |ns| for (ns, l) |n, *x| {
+                x.* = try nameValue(it, n);
+            },
+            .result => @memcpy(l, &[_]Value{ .{ .str = "ok" }, .{ .str = "error" } }),
+            else => {},
+        }
+        v.* = try value.wrapList(a, l);
+        o.* = if (l.len == 0) &.{} else v.list.items();
+    }
+    return value.wrapList(a, all);
 }
 
 // ---- instantiate ----
@@ -211,7 +296,7 @@ const MakeCtx = struct {
     }
 };
 
-fn externOf(r: *const InstRec, p: component.Place) exec.Extern {
+pub fn externOf(r: *const InstRec, p: component.Place) exec.Extern {
     const inst = r.insts.items[p.inst];
     const e = inst.module.exports[p.at];
     return switch (e.kind) {
@@ -221,10 +306,6 @@ fn externOf(r: *const InstRec, p: component.Place) exec.Extern {
         .global => .{ .global = inst.globals[e.index] },
         .tag => .{ .tag = inst.tags[e.index] },
     };
-}
-
-fn nameOf(a: std.mem.Allocator, i: component.Import) ![]const u8 {
-    return if (i.module.len == 0) i.name else std.fmt.allocPrint(a, "{s} {s}", .{ i.module, i.name });
 }
 
 /// The command prefixes of the imports of `c`, from the dict of `-imports`.
@@ -266,6 +347,7 @@ pub fn cmdInstantiate(it: *Interp, argv: []const Value) Error!Value {
     const gpa = cmds.storeAlloc(st);
     var imports: ?Value = null;
     var limit: ?u64 = null;
+    var most: u64 = default_most;
     var i: usize = 3;
     while (i < argv.len) : (i += 2) {
         const k = try it.str(argv[i]);
@@ -274,12 +356,14 @@ pub fn cmdInstantiate(it: *Interp, argv: []const Value) Error!Value {
             imports = argv[i + 1];
         } else if (std.mem.eql(u8, k, "-limit")) {
             limit = try cmds.limitOf(it, argv[i + 1]);
-        } else return it.failCode("TCL LOOKUP INDEX option", "bad option \"{s}\" for a component: must be -imports or -limit", .{k});
+        } else if (std.mem.eql(u8, k, "-most")) {
+            most = try mostOf(it, argv[i + 1]);
+        } else return it.failCode("TCL LOOKUP INDEX option", "bad option \"{s}\" for a component: must be -imports, -limit, or -most", .{k});
     }
     const c = cr.c;
     const words = try prefixes(it, c, imports);
     const r = try gpa.create(InstRec);
-    r.* = .{ .st = st, .it = it, .comp = cr };
+    r.* = .{ .st = st, .it = it, .comp = cr, .most = most, .left = most };
     // The store can point to the record from here on. The component stays
     // for it, also after an error.
     cr.uses += 1;
@@ -298,6 +382,12 @@ pub fn cmdInstantiate(it: *Interp, argv: []const Value) Error!Value {
     return .{ .str = try std.fmt.allocPrint(it.alloc(), inst_prefix ++ "{d}", .{st.cinsts.items.len - 1}) };
 }
 
+fn mostOf(it: *Interp, v: Value) Error!u64 {
+    const n = try it.int(v);
+    if (n < 0 or n > std.math.maxInt(i32)) return it.failCode("ZTCL WASM MOST", "the value of -most must be from 0 to 2147483647", .{});
+    return @intCast(n);
+}
+
 /// Runs code of a component under the limit `limit`.
 fn enter(it: *Interp, st: *State, limit: ?u64, ctx: anytype, comptime f: anytype) Error!void {
     // The counts of `State.cur` are for the instances of plain modules.
@@ -312,30 +402,45 @@ fn enter(it: *Interp, st: *State, limit: ?u64, ctx: anytype, comptime f: anytype
 const CallCtx = struct {
     st: *State,
     r: *InstRec,
+    f: component.FuncDef,
     lift: component.Lift,
-    args: []const u64,
-    results: []u64,
+    args: []const Value,
+    result: Value = Value.empty,
 
     fn run(x: *CallCtx) !void {
-        try x.st.store.invoke(coreFunc(x.r, x.lift.core), x.args, x.results);
-        const post = x.lift.opts.post orelse return;
-        x.r.closed = true;
-        defer x.r.closed = false;
-        try x.st.store.invoke(coreFunc(x.r, post), x.results, &.{});
+        const r = x.r;
+        var p = Pass.init(r, x.lift.opts);
+        var slots: [component.max_flat_params]u64 = @splat(0);
+        const params = slots[0..x.lift.core.params.len];
+        try p.lowerParams(x.f, x.args, params);
+        defer cmds.holdBelowFloor(r.it, x.st);
+        // The code of the function runs from here on. An error leaves its
+        // memory in an unknown state.
+        r.broken = true;
+        var one: [component.max_flat_results]u64 = @splat(0);
+        const results = one[0..x.lift.core.results.len];
+        try x.st.store.invoke(coreFunc(r, x.lift.core), params, results);
+        x.result = try p.liftResult(x.f, results);
+        if (x.lift.opts.post) |post| {
+            r.closed = true;
+            defer r.closed = false;
+            try x.st.store.invoke(coreFunc(r, post), results, &.{});
+        }
+        r.broken = false;
     }
 };
 
-fn coreFunc(r: *const InstRec, f: component.CoreFunc) u32 {
+pub fn coreFunc(r: *const InstRec, f: component.CoreFunc) u32 {
     return externOf(r, f.src.place).func;
 }
 
 pub fn cmdCall(it: *Interp, argv: []const Value) Error!Value {
     const r = try findInst(it, argv[2]);
-    const st = r.st;
     const c = r.comp.c;
     const name = try it.str(argv[3]);
     const e = c.findExport(name) orelse return it.failCode("ZTCL WASM EXPORT", "the component has no function \"{s}\"", .{name});
     var limit: ?u64 = null;
+    var most = r.most;
     var i: usize = 4;
     while (i < argv.len) {
         const s = try it.str(argv[i]);
@@ -343,158 +448,48 @@ pub fn cmdCall(it: *Interp, argv: []const Value) Error!Value {
             i += 1;
             break;
         }
-        if (!std.mem.eql(u8, s, "-limit")) break;
-        if (i + 1 >= argv.len) return it.fail("missing value for option \"-limit\"", .{});
-        limit = try cmds.limitOf(it, argv[i + 1]);
+        const is_limit = std.mem.eql(u8, s, "-limit");
+        if (!is_limit and !std.mem.eql(u8, s, "-most")) break;
+        if (i + 1 >= argv.len) return it.fail("missing value for option \"{s}\"", .{s});
+        if (is_limit) limit = try cmds.limitOf(it, argv[i + 1]) else most = try mostOf(it, argv[i + 1]);
         i += 2;
     }
     const f = c.funcs.items[e.func.type];
     const args = argv[i..];
     if (args.len != f.params.len) return it.failCode("ZTCL WASM ARGS", "the function \"{s}\" has {d} parameters and got {d} arguments", .{ name, f.params.len, args.len });
-    if (r.broken) return it.failCode("ZTCL WASM BROKEN", "an earlier call of the component instance ended with an error: make a new instance", .{});
     if (r.busy) return it.failCode("ZTCL WASM BUSY", "a call of the component instance runs", .{});
-    const lift = e.func.src.lift;
-    const slots = try it.alloc().alloc(u64, lift.core.params.len);
-    const results = try it.alloc().alloc(u64, lift.core.results.len);
-    try checkPlain(it, c, name, f);
-    for (f.params, args, slots) |p, v, *o| o.* = try lower(it, plain(c, p.ty).?, v);
+    if (r.broken) return it.failCode("ZTCL WASM BROKEN", "an earlier call of the component instance ended with an error: make a new instance", .{});
     r.busy = true;
     defer r.busy = false;
-    var ctx: CallCtx = .{ .st = st, .r = r, .lift = lift, .args = slots, .results = results };
-    errdefer r.broken = true;
-    try enter(it, st, limit, &ctx, CallCtx.run);
-    const ty = f.result orelse return Value.empty;
-    return lift1(it, plain(c, ty).?, results[0]);
+    r.left = most;
+    var ctx: CallCtx = .{ .st = r.st, .r = r, .f = f, .lift = e.func.src.lift, .args = args };
+    try enter(it, r.st, limit, &ctx, CallCtx.run);
+    return ctx.result;
 }
 
 fn hostCall(ctx: ?*anyopaque, s: *exec.Store, args: []const u64, results: []u64) exec.Error!void {
     _ = s;
     const h: *Host = @ptrCast(@alignCast(ctx.?));
-    const it = h.inst.it;
-    defer cmds.holdBelowFloor(it, h.inst.st);
-    return hostRun(it, h, args, results) catch |e| {
-        if (e == error.OutOfMemory) return error.OutOfMemory;
-        h.inst.st.pending = e;
-        return error.HostError;
-    };
+    const r = h.inst;
+    const it = r.it;
+    defer cmds.holdBelowFloor(it, r.st);
+    var p = Pass.init(r, h.lower.opts);
+    if (r.closed) return p.trap("cannot leave component instance");
+    const f = r.comp.c.funcs.items[r.comp.c.imports.items[h.lower.import].type];
+    const words = try p.tcl(hostWords(it, h, f.params.len));
+    try p.liftParams(f, args, words[words.len - f.params.len ..]);
+    const v = try p.tcl(it.evalWords(words));
+    try p.lowerResult(f, v, args, results);
 }
 
-fn hostRun(it: *Interp, h: *Host, args: []const u64, results: []u64) Error!void {
-    if (h.inst.closed) return it.failCode("ZTCL WASM TRAP {call of an import after the return}", "wasm trap: call of an import after the return", .{});
-    const c = h.inst.comp.c;
-    const imp = c.imports.items[h.lower.import];
-    const f = c.funcs.items[imp.type];
-    try checkPlain(it, c, imp.name, f);
+/// The words of the command prefix, and room for `n` more.
+fn hostWords(it: *Interp, h: *const Host, n: usize) Error![]Value {
     const a = it.alloc();
     const prefix = try it.list(.{ .str = try a.dupe(u8, h.prefix) });
-    const words = try a.alloc(Value, prefix.len + args.len);
+    const words = try a.alloc(Value, prefix.len + n);
     @memcpy(words[0..prefix.len], prefix);
-    for (f.params, args, words[prefix.len..]) |p, x, *w| w.* = try lift1(it, plain(c, p.ty).?, x);
-    const v = try it.evalWords(words);
-    if (f.result) |ty| results[0] = try lower(it, plain(c, ty).?, v);
-}
-
-// ---- Values ----
-
-/// The primitive type of one flat value, or null for another type.
-fn plain(c: *const Component, ty: Ty) ?component.Prim {
-    return switch (c.defs.items[ty].kind) {
-        .prim => |p| if (p == .string) null else p,
-        else => null,
-    };
-}
-
-/// An error when a value of `f` is not a number, a boolean, or a character.
-fn checkPlain(it: *Interp, c: *const Component, name: []const u8, f: component.FuncDef) Error!void {
-    for (f.params) |p| if (plain(c, p.ty) == null) return notPlain(it, c, name, p.ty);
-    if (f.result) |ty| if (plain(c, ty) == null) return notPlain(it, c, name, ty);
-}
-
-fn notPlain(it: *Interp, c: *const Component, name: []const u8, ty: Ty) Error {
-    return it.failCode("ZTCL WASM COMPONENT UNSUPPORTED", "the function \"{s}\" has a value of the type {s}, which ztcl does not pass yet", .{ name, try it.str(try typeValue(it, c, ty)) });
-}
-
-fn wrong(it: *Interp, p: component.Prim, v: Value) Error {
-    return it.failCode("ZTCL WASM VALUE", "expected {s} but got \"{s}\"", .{ @tagName(p), try it.str(v) });
-}
-
-/// The flat core value of `v`.
-fn lower(it: *Interp, p: component.Prim, v: Value) Error!u64 {
-    switch (p) {
-        .bool => return @intFromBool(scalar.booleanWord(try it.str(v)) orelse return wrong(it, p, v)),
-        .s8 => return signed(it, i8, p, v),
-        .s16 => return signed(it, i16, p, v),
-        .s32 => return signed(it, i32, p, v),
-        .s64 => return signed(it, i64, p, v),
-        .u8, .u16, .u32 => {
-            const n = v.asIntStrict() orelse return wrong(it, p, v);
-            const max: i64 = switch (p) {
-                .u8 => 0xff,
-                .u16 => 0xffff,
-                else => 0xffff_ffff,
-            };
-            if (n < 0 or n > max) return wrong(it, p, v);
-            return @intCast(n);
-        },
-        .u64 => {
-            if (v.asIntStrict()) |n| return if (n < 0) wrong(it, p, v) else @intCast(n);
-            return std.fmt.parseInt(u64, try it.str(v), 10) catch wrong(it, p, v);
-        },
-        .f32, .f64 => {
-            const d: f64 = switch (v.asNumber() orelse return wrong(it, p, v)) {
-                .int => |x| @floatFromInt(x),
-                .double => |x| x,
-                else => unreachable,
-            };
-            return if (p == .f32) @as(u32, @bitCast(@as(f32, @floatCast(d)))) else @bitCast(d);
-        },
-        .char => {
-            const s = try it.str(v);
-            // Tcl keeps the character NUL as the two bytes C0 80.
-            if (std.mem.eql(u8, s, "\xc0\x80")) return 0;
-            const n = std.unicode.utf8ByteSequenceLength(if (s.len > 0) s[0] else 0xff) catch return wrong(it, p, v);
-            if (n != s.len) return wrong(it, p, v);
-            return std.unicode.utf8Decode(s) catch wrong(it, p, v);
-        },
-        .string => unreachable,
-    }
-}
-
-fn signed(it: *Interp, comptime T: type, p: component.Prim, v: Value) Error!u64 {
-    const n = v.asIntStrict() orelse return wrong(it, p, v);
-    const x = std.math.cast(T, n) orelse return wrong(it, p, v);
-    if (T == i64) return @bitCast(n);
-    return @as(u32, @bitCast(@as(i32, x)));
-}
-
-/// The Tcl value of the flat core value `x`. The code of the component made
-/// `x`, so the bits above a small type are cut off, as the canonical ABI
-/// says.
-fn lift1(it: *Interp, p: component.Prim, x: u64) Error!Value {
-    const w: u32 = @truncate(x);
-    return switch (p) {
-        .bool => .{ .int = @intFromBool(w != 0) },
-        .s8 => .{ .int = @as(i8, @bitCast(@as(u8, @truncate(w)))) },
-        .u8 => .{ .int = w & 0xff },
-        .s16 => .{ .int = @as(i16, @bitCast(@as(u16, @truncate(w)))) },
-        .u16 => .{ .int = w & 0xffff },
-        .s32 => .{ .int = @as(i32, @bitCast(w)) },
-        .u32 => .{ .int = w },
-        .s64 => .{ .int = @bitCast(x) },
-        .u64 => if (x <= std.math.maxInt(i64)) .{ .int = @intCast(x) } else .{ .str = try std.fmt.allocPrint(it.alloc(), "{d}", .{x}) },
-        .f32 => .{ .double = @as(f32, @bitCast(w)) },
-        .f64 => .{ .double = @bitCast(x) },
-        .char => {
-            const out = try it.alloc().alloc(u8, 4);
-            const n = std.unicode.utf8Encode(std.math.cast(u21, w) orelse return badChar(it), out) catch return badChar(it);
-            return .{ .str = out[0..n] };
-        },
-        .string => unreachable,
-    };
-}
-
-fn badChar(it: *Interp) Error {
-    return it.failCode("ZTCL WASM TRAP {invalid character}", "wasm trap: invalid character", .{});
+    @memset(words[prefix.len..], Value.empty);
+    return words;
 }
 
 // ---- Introspection ----

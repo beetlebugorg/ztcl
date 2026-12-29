@@ -147,6 +147,8 @@ The servers of the client are the `nameserver` lines of `/etc/resolv.conf` (the 
 - At level 8.6, `lappend v x` in a script that `eval`, `uplevel`, or a variable gives to a proc runs no read trace of `v`. tclsh 8.6 runs the trace there, and tclsh 9.1 does not.
 - `clock scan` with no format, at 9.1: a number of hours, minutes, or seconds moves the time after the weekday, also into another day. So `{Mon -1 min}` is the Sunday before, at 23:59. tclsh 9.1 gives an error there, and with `-gmt 1` it looks for the weekday a second time. A date too large for a wide integer is an error, where tclsh gives a wrong date.
 - `clock` keeps the summer time of a zone in all years to come. tclsh 9.1 drops it in years far away, such as 4000.
+- A call of an alias with a wrong number of arguments names the alias in its error, because the script called that name. After `interp alias {} p1 {} set v0`, the error of `p1 a b` starts with `wrong # args: should be "p1`. tclsh names the target `set` there.
+- An unknown command in a child interpreter whose `set` is hidden gives `invalid command name "nope"`. In tclsh, the script of `unknown` needs `set` itself, so it calls itself until the error `too many nested evaluations (infinite loop?)`.
 - `-errorstack` names the command that failed with its words, such as `INNER {error x}`. tclsh names an instruction of its bytecode there, such as `INNER {returnImm x {}}`. A script that `eval` or `uplevel` runs inside a `catch` adds one "CALL" or "UP", where tclsh can add two.
 - `catch {error x INFO}` gives an empty `-errorstack` when the error leaves no frame. tclsh gives the stack of an older error there.
 - `return -level 0 -zz 1 a; break` gives the options of `break` alone. In tclsh, `-zz 1` of the older command stays.

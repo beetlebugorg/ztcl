@@ -98,7 +98,78 @@ add func {{a s32 b s32} s32}
 
 A component reaches only the functions that `-imports` gives it. It gets no files, no clock, and no random numbers. ztcl refuses a component that imports WASI, and the error lists the names. In Rust, build for the target `wasm32-unknown-unknown`, because `wasm32-wasip2` adds these imports.
 
-`call` passes values of these types: `bool`, `s8` to `s64`, `u8` to `u64`, `f32`, `f64`, and `char`. A function with a value of another type is an error with the code `ZTCL WASM COMPONENT UNSUPPORTED`. ztcl does not read resources, streams, async functions, and components inside a component.
+### Values
+
+Each type of WIT has one Tcl form, for an argument, for a result, and for the values of an import.
+
+| Type | Tcl value | Example |
+|---|---|---|
+| `bool` | A boolean. A result is 1 or 0. | `1` |
+| `s8` to `s64`, `u8` to `u64` | An integer in the range of the type. | `-128` |
+| `f32`, `f64` | A floating-point number. | `20.5` |
+| `char` | One character. | `x` |
+| `string` | A string. A lone surrogate is an error. | `hello` |
+| `list<u8>` | A byte string. | `\x00\xff` |
+| `list<T>` | A list. | `{1 2 3}` |
+| `tuple<A, B>` | A list with one item for each type. | `{1 kitchen}` |
+| `record` | A dict with each field, and no other key. | `{name kitchen value 20.5}` |
+| `variant` | The name of the case, or a list of the name and the value. | `{show 7}` |
+| `enum` | The name of the case. | `auto` |
+| `flags` | A list of the names that are set. | `{read write}` |
+| `option<T>` | An empty list for `none`, or a list of one value. | `{7}` |
+| `result<T, E>` | `ok` or `error`, with the value as for a variant. | `{ok 7}` |
+
+This component adds 1 to the value of each reading of a list, and calls its import `log` with each name.
+
+<!-- run: native -->
+```tcl
+package require ztcl::wasm
+# record reading { name: string, value: f64 }
+# import log: func(line: string), and export warmer: func(readings: list<reading>) -> list<reading>.
+set bytes [binary decode hex 0061736d0d0001000710017202046e616d65730576616c7565750a0d01000772656164696e67030000070b014001046c696e657301000a080100036c6f670102015a0061736d0100000001090160047f7f7f7f017f0302010005030100010607017f0141c0000b070902016d0200017200000a17011500230041076a41787124002300230020036a24000b000f046e616d650002016d07040100016302040100000006070100020100016d08070101000001030001af010061736d01000000010c0260027f7f0060027f7f017f020e0200016d02000100036c6f67000003020101070501017700010a5a015801027f200021022000200141106c6a21030240034020022003460d01200228020020022802041000200220022b030844000000000000f03fa0390308200241106a21020c000b0b41082000360200410c200136020041080b0020046e616d650002016e01040100016c020f01010400017001016e02017103016506070100020100016d0213020102016d0201036c6f6700000001010012010713037001700140010872656164696e677303000406130300000102017700020100016d000001000172080a010000010203020402050b0c0100067761726d657201010000410e636f6d706f6e656e742d6e616d65010600000100016c010900110200016d01016e01090012020001610201620107010100036c6f670109030200027227010172]
+set w [ztcl::wasm instantiate [ztcl::wasm component $bytes] -imports {log puts}]
+puts [ztcl::wasm call $w warmer {{name kitchen value 20.5} {name porch value -3}}]
+```
+
+```text
+kitchen
+porch
+{name kitchen value 21.5} {name porch value -2.0}
+```
+
+The values of one call have a limit of 1,048,576 bytes in the memory of the component, for the arguments and the results together, and `-most` of `instantiate` or `call` changes it. A call with more bytes is an error with the code `ZTCL WASM MOST`. Each item of a list uses one compute unit.
+
+ztcl does not read resources, streams, async functions, and components inside a component. A component with one of them is an error with the code `ZTCL WASM COMPONENT UNSUPPORTED`.
+
+### A WIT file for plugins
+
+A program that loads components of other people can keep its own WIT file. `-wit` gives the text of the file, and `-world` gives the name of a world in it. ztcl then refuses a component that imports a function outside the world, that has another type, or that has no function for an export of the world. The error comes before any code of the component runs.
+
+```tcl
+set c [ztcl::wasm component $bytes -wit $wit -world plugin]
+```
+
+```text
+the component imports what the world "plugin" does not have: "open"
+```
+
+A component can leave out an import of the world, and it can have more exports. Without `-wit`, a component has the types that it brings.
+
+[`examples/wasm/component`](../../examples/wasm/component) has a WIT file, a host in Tcl, and the same plugin in Rust and in Zig. The top of each source has the commands that build it. The host calls the plugin with a list of records:
+
+```sh
+ztcl --allow file,channels --tclsh host.tcl rust.wasm
+```
+
+```text
+2 readings
+ok {show {{name {now kitchen} value 21.5} {name {now porch} value -2.0}}}
+0 readings
+ok nothing
+error {no news}
+```
+
+### Errors
 
 An error in a call can stop the code in the middle of its work. The instance is then broken, and each later call of it is an error with the code `ZTCL WASM BROKEN`. Make a new instance of the component to go on.
 

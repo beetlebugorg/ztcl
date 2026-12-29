@@ -154,6 +154,22 @@ proc dev::land::newFails {dir base wt name} {
     lmap l [failLines $wt $name] {if {$l in $main} continue; set l}
 }
 
+# Of the checks `names`, which fail at the commit `base` of main too, the
+# ones with no failure that `base` has not: only these are old. One check
+# holds many cases, such as each file of a suite, so a case that failed
+# at `base` excuses only itself, and a new case in the same check is a
+# new break (ztcl#2402 for a branch; the check of main after the lands).
+proc dev::land::sameFails {dir base wt names} {
+    lmap n $names {
+        set new [newFails $dir $base $wt $n]
+        if {[llength $new]} {
+            puts "land: $n fails at [string range $base 0 9] too, and has [llength $new] failures more: [lindex $new 0]"
+            continue
+        }
+        set n
+    }
+}
+
 # The table of the checks of a run, with each check, its state, and its
 # time, and the checks that fail on main too.
 proc dev::land::table {lines onMain} {

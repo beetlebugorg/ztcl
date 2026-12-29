@@ -15,6 +15,7 @@ const infoframe = @import("infoframe.zig");
 const std = @import("std");
 const interp = @import("interp/interp.zig");
 const value = @import("value.zig");
+const childsafe = @import("childsafe.zig");
 const cmds = @import("cmds.zig");
 const Value = value.Value;
 const Interp = interp.Interp;
@@ -596,42 +597,6 @@ fn initScript(it: *Interp, child: *Interp) Error!void {
     child.result = Value.empty;
 }
 
-/// The visible commands of a safe interpreter of Tcl 8.6 that a
-/// capability of ztcl gives (`interp create -safe; info commands`).
-pub const tcl_visible = std.StaticStringMap(void).initComptime(.{
-    .{"chan"},                    .{"close"},                 .{"eof"},              .{"fblocked"},          .{"fcopy"},                   .{"flush"},            .{"gets"},                          .{"read"},           .{"seek"},           .{"tell"},
-    .{"clock"},                   .{"time"},                  .{"pid"},              .{"interp"},            .{"after"},                   .{"timer"},            .{"update"},                        .{"vwait"},          .{"fileevent"},      .{"package"},
-    // The package msgcat, which a safe interpreter of Tcl can load. Its
-    // script is Tcl only, and runs with the commands of the child (ztcl#2634).
-    .{"msgcat::mc"},              .{"msgcat::mcexists"},      .{"msgcat::mcflmset"}, .{"msgcat::mcflset"},   .{"msgcat::mcload"},          .{"msgcat::mclocale"}, .{"msgcat::mcloadedlocales"},       .{"msgcat::mcmax"},  .{"msgcat::mcmset"}, .{"msgcat::mcpackageconfig"},
-    .{"msgcat::mcpackagelocale"}, .{"msgcat::mcpreferences"}, .{"msgcat::mcset"},    .{"msgcat::mcunknown"}, .{"msgcat::mcforgetpackage"}, .{"msgcat::mcn"},      .{"msgcat::mcpackagenamespaceget"}, .{"msgcat::mcutil"},
-});
-
-/// The hidden commands of a safe interpreter of Tcl 8.6
-/// (`interp create -safe; interp hidden`), less `tcl:encoding:dirs` and
-/// `tcl:file:*`, which `giveCaps` makes.
-const tcl_hidden = std.StaticStringMap(void).initComptime(.{
-    .{"cd"}, .{"encoding"}, .{"exec"}, .{"exit"}, .{"fconfigure"}, .{"file"}, .{"glob"}, .{"load"}, .{"open"}, .{"pwd"}, .{"socket"}, .{"source"}, .{"unload"},
-});
-
-/// The subcommands of `file` that Tcl hides in a safe interpreter, as
-/// `tcl:file:NAME`. The others (`channels`, `join`, `pathtype`,
-/// `separator`, `split`, `system`) read no file.
-pub const file_hidden = [_][]const u8{
-    "atime",    "attributes", "copy",  "delete", "dirname",    "executable", "exists",  "extension", "isdirectory", "isfile",
-    "link",     "lstat",      "mkdir", "mtime",  "nativename", "normalize",  "owned",   "readable",  "readlink",    "rename",
-    "rootname", "size",       "stat",  "tail",   "tempfile",   "type",       "volumes", "writable",
-};
-
-/// The subcommands of `file` that a safe interpreter of Tcl 9 also hides.
-pub const file_hidden9 = [_][]const u8{ "home", "tempdir", "tildeexpand" };
-
-pub fn fileHidden(it: *const Interp, sub: []const u8) bool {
-    for (file_hidden) |n| if (eql(n, sub)) return true;
-    if (it.tcl9()) for (file_hidden9) |n| if (eql(n, sub)) return true;
-    return false;
-}
-
 /// A hidden command of one subcommand, such as `tcl:file:atime`: it runs
 /// the command `base` with the subcommand first.
 const SubCmd = struct { base: *interp.Command, sub: []const u8 };
@@ -727,9 +692,9 @@ fn giveCaps(parent: *Interp, child: *Interp, bits: u64, listed: ?u64) Error!void
             } else {
                 e.value_ptr.*.needs |= got;
                 const key = e.key_ptr.*;
-                if (strict or tcl_hidden.has(key)) {
+                if (strict or childsafe.tcl_hidden.has(key)) {
                     try moved.append(a, key);
-                } else if (!tcl_visible.has(key)) try drop.append(a, key);
+                } else if (!childsafe.tcl_visible.has(key)) try drop.append(a, key);
             }
         }
         for (moved.items) |key| {
@@ -757,9 +722,9 @@ fn giveCaps(parent: *Interp, child: *Interp, bits: u64, listed: ?u64) Error!void
     }
     if (!strict) {
         if (child.hidden.get("file")) |f| {
-            for (file_hidden) |sub| try addSub(child, f, sub, "tcl:file:");
+            for (childsafe.file_hidden) |sub| try addSub(child, f, sub, "tcl:file:");
             if (child.tcl9()) {
-                for (file_hidden9) |sub| try addSub(child, f, sub, "tcl:file:");
+                for (childsafe.file_hidden9) |sub| try addSub(child, f, sub, "tcl:file:");
                 // Tcl 9 also hides two subcommands of `info`.
                 if (child.commands.get("info")) |info| {
                     for ([_][]const u8{ "cmdtype", "nameofexecutable" }) |sub| try addSub(child, info, sub, "tcl:info:");
@@ -1145,6 +1110,8 @@ fn evalIn(it: *Interp, target: *Interp, words: []const Value, argv: []const Valu
     // other value of the heap that it reads again.
     const mark = try it.beginBodies(argv, &.{@intFromPtr(script)});
     defer it.endProcBody(mark);
+    var unwind: limits.IdleUnwind = .{};
+    unwind.of(target);
     const s = enter(it, target);
     target.gc.token = mark != null;
     const first = markEntry(it, target);
@@ -1155,6 +1122,7 @@ fn evalIn(it: *Interp, target: *Interp, words: []const Value, argv: []const Valu
     if (r) |_| {} else |e| if (e == error.TclError) try evalContext(target);
     const out = if (r) |v| carry(target, it, v) else |e| passErrorAfter(it, target, e);
     leave(it, target, s);
+    unwind.back(target);
     return unlessCanceled(it, out);
 }
 
@@ -2004,7 +1972,11 @@ pub fn createPath(it: *Interp, path: ?Value, safe: bool, strict: bool, ver: inte
         const parts = try it.list(path_args[i]);
         if (parts.len == 0) return it.fail("cannot create an interpreter with an empty path", .{});
         for (parts[0 .. parts.len - 1]) |w| {
-            const c = parent.children.get(try it.str(w)) orelse return it.fail("could not find interpreter \"{s}\"", .{try it.str(path_args[i])});
+            const c = parent.children.get(try it.str(w)) orelse {
+                // Tcl names the path of the parent, with no last word.
+                const up = try it.str(try value.newList(a, parts[0 .. parts.len - 1]));
+                return it.failWord("TCL LOOKUP INTERP", up, "could not find interpreter \"{s}\"", .{up});
+            };
             parent = c.it;
         }
         name = try it.str(parts[parts.len - 1]);

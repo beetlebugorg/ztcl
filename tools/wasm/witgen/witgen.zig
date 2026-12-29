@@ -3,12 +3,12 @@
 //! The generator reads the WIT files of `wit/` and a list of the needed
 //! functions, and writes `src/wasi/p3.zig`. It works in four passes:
 //!
-//! 1. A lexer splits each file into names, versions, and punctuation. It
-//!    drops comments and the gates (`@since(...)`, `@unstable(...)`).
-//! 2. A parser reads the packages, the interfaces, their `use` lines, the
-//!    type definitions, the resources, and the functions. It skips the
-//!    bodies of worlds. A file with no `package` line gets the package of
-//!    the other files of its folder.
+//! 1. The lexer of src/wasmrt/wit.zig splits each file into names,
+//!    versions, and punctuation, and it drops the comments.
+//! 2. The parser of the same file reads the packages, the interfaces, their
+//!    `use` lines, the type definitions, the resources, and the functions.
+//!    The generator does not use the worlds. A file with no `package` line
+//!    gets the package of the other files of its folder.
 //! 3. For each needed function, the generator resolves each named type to
 //!    its definition, also through `use`, and marks each definition that
 //!    the function reaches.
@@ -35,6 +35,7 @@
 const std = @import("std");
 const Allocator = std.mem.Allocator;
 const Writer = std.Io.Writer;
+const wit = @import("wit");
 
 pub const Source = struct {
     /// The folder of the file. The files of one folder are one package.
@@ -45,495 +46,9 @@ pub const Source = struct {
 
 pub const Error = error{ Syntax, Unknown, OutOfMemory, WriteFailed };
 
-// The lexer.
-
-const Kind = enum { id, version, punct, arrow, eof };
-
-const Tok = struct {
-    kind: Kind,
-    text: []const u8,
-    /// The name had a `%` in front of it, so it is not a keyword.
-    escaped: bool = false,
-};
-
-fn lex(a: Allocator, text: []const u8) Error![]Tok {
-    var out: std.ArrayList(Tok) = .empty;
-    var i: usize = 0;
-    while (true) {
-        while (i < text.len) {
-            if (std.ascii.isWhitespace(text[i])) {
-                i += 1;
-            } else if (std.mem.startsWith(u8, text[i..], "//")) {
-                while (i < text.len and text[i] != '\n') i += 1;
-            } else if (std.mem.startsWith(u8, text[i..], "/*")) {
-                const end = std.mem.indexOfPos(u8, text, i + 2, "*/") orelse return error.Syntax;
-                i = end + 2;
-            } else break;
-        }
-        if (i >= text.len) break;
-        const c = text[i];
-        const start = i;
-        if (c == '%' or std.ascii.isAlphabetic(c) or c == '_') {
-            const escaped = c == '%';
-            if (escaped) i += 1;
-            const s = i;
-            while (i < text.len and (std.ascii.isAlphanumeric(text[i]) or text[i] == '-' or text[i] == '_')) i += 1;
-            try out.append(a, .{ .kind = .id, .text = text[s..i], .escaped = escaped });
-        } else if (std.ascii.isDigit(c)) {
-            while (i < text.len) {
-                const d = text[i];
-                if (std.ascii.isAlphanumeric(d) or d == '-' or d == '+') {
-                    i += 1;
-                } else if (d == '.' and i + 1 < text.len and std.ascii.isDigit(text[i + 1])) {
-                    i += 1;
-                } else break;
-            }
-            try out.append(a, .{ .kind = .version, .text = text[start..i] });
-        } else if (c == '-' and i + 1 < text.len and text[i + 1] == '>') {
-            i += 2;
-            try out.append(a, .{ .kind = .arrow, .text = text[start..i] });
-        } else {
-            i += 1;
-            try out.append(a, .{ .kind = .punct, .text = text[start..i] });
-        }
-    }
-    try out.append(a, .{ .kind = .eof, .text = text[text.len..] });
-    return out.items;
-}
-
-// The model.
-
-const Prim = enum { bool, u8, s8, u16, s16, u32, s32, u64, s64, f32, f64, char };
-
-const Type = union(enum) {
-    prim: Prim,
-    string,
-    list: *const Type,
-    option: *const Type,
-    result: struct { ok: ?*const Type, err: ?*const Type },
-    tuple: []const Type,
-    /// `own<R>` or `borrow<R>`: a handle.
-    handle: []const u8,
-    stream: ?*const Type,
-    future: ?*const Type,
-    named: []const u8,
-};
-
-const Field = struct { name: []const u8, ty: Type };
-const Case = struct { name: []const u8, ty: ?Type };
-
-const Def = union(enum) {
-    alias: Type,
-    record: []const Field,
-    variant: []const Case,
-    @"enum": []const []const u8,
-    flags: []const []const u8,
-    resource,
-};
-
-const Func = struct {
-    /// The name of the core import, such as `[method]descriptor.stat`.
-    core: []const u8,
-    /// The WIT text of the declaration, for the doc comment.
-    wit: []const u8,
-    params: []const Field,
-    result: ?Type,
-    is_async: bool,
-};
-
-const Use = struct { iface: []const u8, name: []const u8 };
-
-const Iface = struct {
-    /// The full name, such as `wasi:filesystem/types@0.3.2`.
-    id: []const u8,
-    /// The name in the Zig file, such as `filesystem_types`.
-    zig: []const u8,
-    defs: std.StringArrayHashMapUnmanaged(Def) = .empty,
-    uses: std.StringHashMapUnmanaged(Use) = .empty,
-    funcs: std.StringArrayHashMapUnmanaged(Func) = .empty,
-};
-
-const Pkg = struct { ns: []const u8, name: []const u8, version: ?[]const u8 };
-
-// The parser.
-
-const Parser = struct {
-    a: Allocator,
-    toks: []const Tok,
-    pos: usize = 0,
-    pkg: Pkg,
-    ifaces: *std.StringArrayHashMapUnmanaged(*Iface),
-    path: []const u8,
-
-    fn peek(p: *Parser) Tok {
-        return p.toks[p.pos];
-    }
-
-    fn next(p: *Parser) Tok {
-        const t = p.toks[p.pos];
-        if (t.kind != .eof) p.pos += 1;
-        return t;
-    }
-
-    fn fail(p: *Parser, what: []const u8) Error {
-        std.debug.print("{s}: {s} at \"{s}\"\n", .{ p.path, what, p.peek().text });
-        return error.Syntax;
-    }
-
-    fn isPunct(p: *Parser, s: []const u8) bool {
-        const t = p.peek();
-        return t.kind == .punct and std.mem.eql(u8, t.text, s);
-    }
-
-    fn isWord(p: *Parser, s: []const u8) bool {
-        const t = p.peek();
-        return t.kind == .id and !t.escaped and std.mem.eql(u8, t.text, s);
-    }
-
-    fn expect(p: *Parser, s: []const u8) Error!void {
-        if (!p.isPunct(s)) return p.fail("expected punctuation");
-        _ = p.next();
-    }
-
-    fn name(p: *Parser) Error![]const u8 {
-        const t = p.next();
-        if (t.kind != .id) {
-            p.pos -= 1;
-            return p.fail("expected a name");
-        }
-        return t.text;
-    }
-
-    /// Skips the gates before an item: `@since(version = 0.3.0)`.
-    fn gates(p: *Parser) Error!void {
-        while (p.isPunct("@")) {
-            _ = p.next();
-            _ = try p.name();
-            if (p.isPunct("(")) try p.skipGroup("(", ")");
-        }
-    }
-
-    fn skipGroup(p: *Parser, open: []const u8, close: []const u8) Error!void {
-        try p.expect(open);
-        var depth: usize = 1;
-        while (depth > 0) {
-            const t = p.next();
-            if (t.kind == .eof) return p.fail("unclosed group");
-            if (t.kind == .punct and std.mem.eql(u8, t.text, open)) depth += 1;
-            if (t.kind == .punct and std.mem.eql(u8, t.text, close)) depth -= 1;
-        }
-    }
-
-    fn ifaceId(p: *Parser, pkg: Pkg, iface: []const u8) Error![]const u8 {
-        if (pkg.version) |v| return std.fmt.allocPrint(p.a, "{s}:{s}/{s}@{s}", .{ pkg.ns, pkg.name, iface, v });
-        return std.fmt.allocPrint(p.a, "{s}:{s}/{s}", .{ pkg.ns, pkg.name, iface });
-    }
-
-    fn file(p: *Parser) Error!void {
-        while (p.peek().kind != .eof) {
-            try p.gates();
-            if (p.isWord("package")) {
-                while (!p.isPunct(";")) _ = p.next();
-                _ = p.next();
-            } else if (p.isWord("interface")) {
-                _ = p.next();
-                try p.interface(try p.name());
-            } else if (p.isWord("world")) {
-                _ = p.next();
-                _ = try p.name();
-                try p.skipGroup("{", "}");
-            } else if (p.isWord("use")) {
-                while (!p.isPunct(";")) _ = p.next();
-                _ = p.next();
-            } else return p.fail("unknown item");
-        }
-    }
-
-    fn interface(p: *Parser, iname: []const u8) Error!void {
-        const id = try p.ifaceId(p.pkg, iname);
-        const gop = try p.ifaces.getOrPut(p.a, id);
-        if (gop.found_existing) return p.fail("interface defined twice");
-        const it = try p.a.create(Iface);
-        it.* = .{ .id = id, .zig = try snake(p.a, try std.fmt.allocPrint(p.a, "{s}-{s}", .{ p.pkg.name, iname })) };
-        gop.value_ptr.* = it;
-        try p.expect("{");
-        while (!p.isPunct("}")) {
-            try p.gates();
-            if (p.isWord("use")) {
-                _ = p.next();
-                try p.useLine(it);
-            } else if (p.isWord("type")) {
-                _ = p.next();
-                const n = try p.name();
-                try p.expect("=");
-                const t = try p.ty();
-                try p.expect(";");
-                try it.defs.put(p.a, n, .{ .alias = t });
-            } else if (p.isWord("record")) {
-                _ = p.next();
-                const n = try p.name();
-                try it.defs.put(p.a, n, .{ .record = try p.fields("{", "}") });
-            } else if (p.isWord("variant")) {
-                _ = p.next();
-                const n = try p.name();
-                try it.defs.put(p.a, n, .{ .variant = try p.cases() });
-            } else if (p.isWord("enum")) {
-                _ = p.next();
-                const n = try p.name();
-                try it.defs.put(p.a, n, .{ .@"enum" = try p.names() });
-            } else if (p.isWord("flags")) {
-                _ = p.next();
-                const n = try p.name();
-                try it.defs.put(p.a, n, .{ .flags = try p.names() });
-            } else if (p.isWord("resource")) {
-                _ = p.next();
-                try p.resource(it);
-            } else {
-                const start = p.peek().text;
-                const n = try p.name();
-                try p.expect(":");
-                try p.func(it, n, n, null, start);
-            }
-        }
-        _ = p.next();
-    }
-
-    fn useLine(p: *Parser, it: *Iface) Error!void {
-        const first = try p.name();
-        var target: []const u8 = undefined;
-        if (p.isPunct(":")) {
-            _ = p.next();
-            const pkg = try p.name();
-            try p.expect("/");
-            const iname = try p.name();
-            var version: ?[]const u8 = null;
-            if (p.isPunct("@")) {
-                _ = p.next();
-                const v = p.next();
-                if (v.kind != .version) return p.fail("expected a version");
-                version = v.text;
-            }
-            target = try p.ifaceId(.{ .ns = first, .name = pkg, .version = version }, iname);
-        } else target = try p.ifaceId(p.pkg, first);
-        try p.expect(".");
-        try p.expect("{");
-        while (!p.isPunct("}")) {
-            const n = try p.name();
-            var local = n;
-            if (p.isWord("as")) {
-                _ = p.next();
-                local = try p.name();
-            }
-            try it.uses.put(p.a, local, .{ .iface = target, .name = n });
-            if (p.isPunct(",")) _ = p.next();
-        }
-        _ = p.next();
-        try p.expect(";");
-    }
-
-    fn resource(p: *Parser, it: *Iface) Error!void {
-        const r = try p.name();
-        try it.defs.put(p.a, r, .resource);
-        if (p.isPunct(";")) {
-            _ = p.next();
-            return;
-        }
-        try p.expect("{");
-        while (!p.isPunct("}")) {
-            try p.gates();
-            const start = p.peek().text;
-            if (p.isWord("constructor")) {
-                _ = p.next();
-                const params = try p.fields("(", ")");
-                var result: Type = .{ .handle = r };
-                if (p.peek().kind == .arrow) {
-                    _ = p.next();
-                    result = try p.ty();
-                }
-                try p.expect(";");
-                const core = try std.fmt.allocPrint(p.a, "[constructor]{s}", .{r});
-                try it.funcs.put(p.a, core, .{ .core = core, .wit = try p.span(start), .params = params, .result = result, .is_async = false });
-                continue;
-            }
-            const n = try p.name();
-            try p.expect(":");
-            var static = false;
-            if (p.isWord("static")) {
-                _ = p.next();
-                static = true;
-            }
-            const core = try std.fmt.allocPrint(p.a, "[{s}]{s}.{s}", .{ if (static) "static" else "method", r, n });
-            try p.func(it, core, n, if (static) null else r, start);
-        }
-        _ = p.next();
-    }
-
-    /// The source text from `start` to the last token, with each run of
-    /// white space as one space.
-    fn span(p: *Parser, start: []const u8) Error![]const u8 {
-        const last = p.toks[p.pos - 1].text;
-        const raw = start.ptr[0 .. @intFromPtr(last.ptr) + last.len - @intFromPtr(start.ptr)];
-        var out: std.ArrayList(u8) = .empty;
-        var space = false;
-        for (raw) |c| {
-            if (std.ascii.isWhitespace(c)) {
-                space = true;
-                continue;
-            }
-            if (space and out.items.len > 0 and c != ')' and c != ',' and out.items[out.items.len - 1] != '(') try out.append(p.a, ' ');
-            space = false;
-            try out.append(p.a, c);
-        }
-        return out.items;
-    }
-
-    fn func(p: *Parser, it: *Iface, core: []const u8, _: []const u8, self: ?[]const u8, start: []const u8) Error!void {
-        var is_async = false;
-        if (p.isWord("async")) {
-            _ = p.next();
-            is_async = true;
-        }
-        if (!p.isWord("func")) return p.fail("expected func");
-        _ = p.next();
-        var params = try p.fields("(", ")");
-        if (self) |r| {
-            const all = try p.a.alloc(Field, params.len + 1);
-            all[0] = .{ .name = "self", .ty = .{ .handle = r } };
-            @memcpy(all[1..], params);
-            params = all;
-        }
-        var result: ?Type = null;
-        if (p.peek().kind == .arrow) {
-            _ = p.next();
-            result = try p.ty();
-        }
-        try p.expect(";");
-        try it.funcs.put(p.a, core, .{ .core = core, .wit = try p.span(start), .params = params, .result = result, .is_async = is_async });
-    }
-
-    fn fields(p: *Parser, open: []const u8, close: []const u8) Error![]const Field {
-        try p.expect(open);
-        var out: std.ArrayList(Field) = .empty;
-        while (true) {
-            try p.gates();
-            if (p.isPunct(close)) break;
-            const n = try p.name();
-            try p.expect(":");
-            try out.append(p.a, .{ .name = n, .ty = try p.ty() });
-            if (p.isPunct(",")) _ = p.next();
-        }
-        _ = p.next();
-        return out.items;
-    }
-
-    fn cases(p: *Parser) Error![]const Case {
-        try p.expect("{");
-        var out: std.ArrayList(Case) = .empty;
-        while (true) {
-            try p.gates();
-            if (p.isPunct("}")) break;
-            const n = try p.name();
-            var t: ?Type = null;
-            if (p.isPunct("(")) {
-                _ = p.next();
-                t = try p.ty();
-                try p.expect(")");
-            }
-            try out.append(p.a, .{ .name = n, .ty = t });
-            if (p.isPunct(",")) _ = p.next();
-        }
-        _ = p.next();
-        return out.items;
-    }
-
-    fn names(p: *Parser) Error![]const []const u8 {
-        try p.expect("{");
-        var out: std.ArrayList([]const u8) = .empty;
-        while (true) {
-            try p.gates();
-            if (p.isPunct("}")) break;
-            try out.append(p.a, try p.name());
-            if (p.isPunct(",")) _ = p.next();
-        }
-        _ = p.next();
-        return out.items;
-    }
-
-    fn boxed(p: *Parser, t: Type) Error!*const Type {
-        const b = try p.a.create(Type);
-        b.* = t;
-        return b;
-    }
-
-    /// An optional type in angle brackets: `stream<u8>` or `stream`.
-    fn optArg(p: *Parser) Error!?*const Type {
-        if (!p.isPunct("<")) return null;
-        _ = p.next();
-        const t = try p.boxed(try p.ty());
-        try p.expect(">");
-        return t;
-    }
-
-    fn ty(p: *Parser) Error!Type {
-        const t = p.next();
-        if (t.kind != .id) {
-            p.pos -= 1;
-            return p.fail("expected a type");
-        }
-        if (t.escaped) return .{ .named = t.text };
-        const w = t.text;
-        if (std.meta.stringToEnum(Prim, w)) |prim| return .{ .prim = prim };
-        if (std.mem.eql(u8, w, "string")) return .string;
-        if (std.mem.eql(u8, w, "list")) {
-            try p.expect("<");
-            const e = try p.boxed(try p.ty());
-            if (p.isPunct(",")) return p.fail("fixed-size lists are not supported");
-            try p.expect(">");
-            return .{ .list = e };
-        }
-        if (std.mem.eql(u8, w, "option")) {
-            try p.expect("<");
-            const e = try p.boxed(try p.ty());
-            try p.expect(">");
-            return .{ .option = e };
-        }
-        if (std.mem.eql(u8, w, "result")) {
-            if (!p.isPunct("<")) return .{ .result = .{ .ok = null, .err = null } };
-            _ = p.next();
-            var ok: ?*const Type = null;
-            if (p.isWord("_")) {
-                _ = p.next();
-            } else ok = try p.boxed(try p.ty());
-            var err: ?*const Type = null;
-            if (p.isPunct(",")) {
-                _ = p.next();
-                err = try p.boxed(try p.ty());
-            }
-            try p.expect(">");
-            return .{ .result = .{ .ok = ok, .err = err } };
-        }
-        if (std.mem.eql(u8, w, "tuple")) {
-            try p.expect("<");
-            var out: std.ArrayList(Type) = .empty;
-            while (!p.isPunct(">")) {
-                try out.append(p.a, try p.ty());
-                if (p.isPunct(",")) _ = p.next();
-            }
-            _ = p.next();
-            return .{ .tuple = out.items };
-        }
-        if (std.mem.eql(u8, w, "own") or std.mem.eql(u8, w, "borrow")) {
-            try p.expect("<");
-            const r = try p.name();
-            try p.expect(">");
-            return .{ .handle = r };
-        }
-        if (std.mem.eql(u8, w, "stream")) return .{ .stream = try p.optArg() };
-        if (std.mem.eql(u8, w, "future")) return .{ .future = try p.optArg() };
-        if (std.mem.eql(u8, w, "map")) return p.fail("map is not supported");
-        return .{ .named = w };
-    }
-};
+const Type = wit.Type;
+const Def = wit.Def;
+const Iface = wit.Iface;
 
 // The canonical ABI.
 
@@ -581,46 +96,46 @@ fn flagsSize(n: usize) Error!u32 {
 
 pub const Gen = struct {
     a: Allocator,
-    ifaces: std.StringArrayHashMapUnmanaged(*Iface) = .empty,
+    ifaces: wit.Ifaces = .empty,
     /// The definitions that the needed functions reach, by interface.
     marked: std.AutoArrayHashMapUnmanaged(*Iface, std.StringArrayHashMapUnmanaged(void)) = .empty,
 
     pub fn parse(g: *Gen, sources: []const Source) Error!void {
         // The package of each folder comes from its `package` lines.
-        var pkgs: std.StringHashMapUnmanaged(Pkg) = .empty;
-        for (sources) |s| {
-            const toks = try lex(g.a, s.text);
-            var i: usize = 0;
-            while (i + 3 < toks.len) : (i += 1) {
-                if (toks[i].kind == .id and std.mem.eql(u8, toks[i].text, "package") and !toks[i].escaped) {
-                    var pkg: Pkg = .{ .ns = toks[i + 1].text, .name = toks[i + 3].text, .version = null };
-                    if (i + 5 < toks.len and std.mem.eql(u8, toks[i + 4].text, "@")) pkg.version = toks[i + 5].text;
-                    try pkgs.put(g.a, s.dir, pkg);
-                    break;
-                }
-            }
+        var pkgs: std.StringHashMapUnmanaged(wit.Pkg) = .empty;
+        var diag: wit.Diag = .{};
+        const toks = try g.a.alloc([]const wit.Tok, sources.len);
+        for (sources, toks) |s, *t| {
+            t.* = wit.lex(g.a, s.text, &diag) catch |e| return report(s, diag, e);
+            if (wit.package(t.*)) |pkg| try pkgs.put(g.a, s.dir, pkg);
         }
-        for (sources) |s| {
+        var worlds: wit.Worlds = .empty;
+        for (sources, toks) |s, t| {
             const pkg = pkgs.get(s.dir) orelse {
                 std.debug.print("{s}: no package line in its folder\n", .{s.path});
                 return error.Syntax;
             };
-            var p: Parser = .{ .a = g.a, .toks = try lex(g.a, s.text), .pkg = pkg, .ifaces = &g.ifaces, .path = s.path };
-            try p.file();
+            var p: wit.Parser = .{ .a = g.a, .text = s.text, .toks = t, .pkg = pkg, .ifaces = &g.ifaces, .worlds = &worlds, .diag = &diag, .unstable = true };
+            p.file() catch |e| return report(s, diag, e);
         }
     }
 
-    fn resolve(g: *Gen, it: *Iface, n: []const u8) Error!Ref {
-        if (it.defs.contains(n)) return .{ .iface = it, .name = n };
-        if (it.uses.get(n)) |u| {
-            const target = g.ifaces.get(u.iface) orelse {
-                std.debug.print("{s}: no interface {s}\n", .{ it.id, u.iface });
-                return error.Unknown;
-            };
-            return g.resolve(target, u.name);
-        }
-        std.debug.print("{s}: no type {s}\n", .{ it.id, n });
-        return error.Unknown;
+    fn report(s: Source, diag: wit.Diag, e: wit.Error) Error {
+        if (e == error.Syntax) std.debug.print("{s}:{d}: {s} at \"{s}\"\n", .{ s.path, diag.line, diag.msg, diag.near });
+        return e;
+    }
+
+    fn resolve(g: *Gen, it: *const Iface, n: []const u8) Error!Ref {
+        const r = wit.resolve(&g.ifaces, it, n) orelse {
+            std.debug.print("{s}: no type {s}\n", .{ it.id, n });
+            return error.Unknown;
+        };
+        return .{ .iface = g.ifaces.get(r.iface.id).?, .name = r.name };
+    }
+
+    /// The name in the Zig file, such as `filesystem_types`.
+    fn zigName(g: *Gen, it: *const Iface) Error![]const u8 {
+        return snake(g.a, try std.fmt.allocPrint(g.a, "{s}-{s}", .{ it.pkg.name, it.name }));
     }
 
     fn def(_: *Gen, r: Ref) Def {
@@ -838,7 +353,7 @@ pub const Gen = struct {
             },
             .named => |n| {
                 const r = try g.resolve(it, n);
-                if (r.iface != from) try w.print("{s}.", .{r.iface.zig});
+                if (r.iface != from) try w.print("{s}.", .{try g.zigName(r.iface)});
                 try w.print("{f}", .{std.zig.fmtId(try camel(g.a, r.name))});
             },
         }
@@ -894,7 +409,7 @@ pub const Gen = struct {
             }
         }.lt);
         for (all.items) |it| {
-            try w.print("\n/// The interface `{s}`.\npub const {s} = struct {{\n", .{ it.id, it.zig });
+            try w.print("\n/// The interface `{s}`.\npub const {s} = struct {{\n", .{ it.id, try g.zigName(it) });
             try w.print("    const module = \"{s}\";\n", .{it.id});
             var checks: std.ArrayList(u8) = .empty;
             if (g.marked.get(it)) |set| {
@@ -1158,7 +673,7 @@ test "the layout and the flattening of the canonical ABI" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
-    const wit =
+    const text =
         \\package t:p@1.0.0;
         \\interface i {
         \\  use j.{e};
@@ -1173,7 +688,7 @@ test "the layout and the flattening of the canonical ABI" {
         \\}
         \\interface j { enum e { p, q } }
     ;
-    const out = try generate(a, &.{.{ .dir = "t", .path = "t.wit", .text = wit }}, "t:p/i@1.0.0 [method]res.m\nt:p/i@1.0.0 f\nt:p/i@1.0.0 g\n");
+    const out = try generate(a, &.{.{ .dir = "t", .path = "t.wit", .text = text }}, "t:p/i@1.0.0 [method]res.m\nt:p/i@1.0.0 f\nt:p/i@1.0.0 g\n");
     // The record: u8 at 0, u64 at 8, option<u32> at 16; size 24, alignment 8.
     try std.testing.expect(std.mem.indexOf(u8, out, "check(R, 24, 8);") != null);
     // option<string> is 12 bytes, so the variant is 16 bytes.

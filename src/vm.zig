@@ -650,7 +650,6 @@ const Compiler = struct {
         c.ins.deinit(c.big);
         c.tables.deinit(c.big);
         c.sites.deinit(c.big);
-        c.names.deinit(c.big);
         c.words.deinit(c.big);
         c.nodes.deinit(c.big);
         for (c.ranges.items) |r| if (r.cmd() == null) c.big.destroy(r.info());
@@ -721,7 +720,7 @@ const Compiler = struct {
 
     fn slot(c: *Compiler, name: []const u8) Allocator.Error!u32 {
         for (c.names.items, 0..) |n, i| if (std.mem.eql(u8, n, name)) return @intCast(i);
-        try c.names.append(c.big, name);
+        try c.names.append(c.keep, name);
         return @intCast(c.names.items.len - 1);
     }
 
@@ -2079,8 +2078,8 @@ fn compileProcAs(it: *Interp, p: *interp.Proc, s: *interp.Script, wide: bool) Er
     defer scratch.deinit();
     var c: Compiler = .{ .it = it, .a = scratch.allocator(), .keep = a, .big = it.heap.backing, .wide = wide };
     defer c.freeLists();
-    for (p.params) |prm| try c.names.append(c.big, prm.name);
-    if (p.has_args) try c.names.append(c.big, "args");
+    for (p.params) |prm| try c.names.append(c.keep, prm.name);
+    if (p.has_args) try c.names.append(c.keep, "args");
     const params: u32 = @intCast(c.names.items.len);
     const lines = if (probe_on and it.traces.probes != null) try @import("probe.zig").linesFor(it, p) else null;
     defer if (lines) |l| {

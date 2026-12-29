@@ -611,6 +611,10 @@ pub const Command = struct {
     /// True once `namespace import` gave the command a second key. A
     /// `proc` of the same name then moves those keys to the new command.
     imported: bool = false,
+    /// True while the traces of a rename run: the old name is then a second
+    /// key, which a delete removes. It is no import, so a `proc` with the
+    /// new name leaves it.
+    renaming: bool = false,
     /// True once the delete of the command started (`cmds.endCommand`).
     dying: bool = false,
     /// Runs when a script deletes the command: the delete proc of a

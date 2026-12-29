@@ -41,6 +41,12 @@ check fail-line core {
     sh [shellQuote [runner]] --allow file,channels,exec --tclsh tests/dev/fail-line.tcl
 }
 
+# Standard output and standard error in one file, and a shared standard input.
+check std-files core {
+    set exe [runner]
+    sh [shellQuote $exe] --allow file,channels,exec --tclsh tests/dev/std-files.tcl [shellQuote $exe]
+}
+
 # The program of the suite stays a build with the C API in a full run,
 # and the suite refuses one without it.
 check check-runner core {

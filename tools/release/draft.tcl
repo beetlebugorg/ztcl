@@ -4,6 +4,33 @@
 # tools/release/publish.tcl share. The file that sources this one has the
 # proc `die MESSAGE`, which ends the run.
 
+# The two kinds of release that the owner signs: ztcl itself, and with
+# --image the guest image of ztcl::vm (docs/dev/vm-image.md). A dict of:
+# version, the form of VERSION; tag; manifest, the second signed file;
+# workflow, which makes the draft and waits; environment, whose reviewer
+# approves; and publish, the options of `gh release edit`.
+proc kindOf {image version} {
+    if {$image} {
+        return [dict create version {^[1-9][0-9]*(\.[0-9]+)*$} tag vm-image-v$version manifest manifest.json \
+            workflow vm-image-release.yml environment vm-release publish {--prerelease --latest=false}]
+    }
+    dict create version {^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$} tag v$version manifest ztcl-runtimes-$version.json \
+        workflow release.yml environment release publish --latest
+}
+
+# The counter of the manifest of a guest image. The manifest must be of the
+# image `ztcl-guest` and of VERSION: the test key signs another name, and a
+# manifest of another version does not belong to the tag.
+proc imageCounter {file version} {
+    set f [open $file]
+    set head [read $f 300]
+    close $f
+    if {![regexp {^\{"format":1,"name":"([^"]*)","version":"([^"]*)","counter":([1-9][0-9]*),} $head -> name v n]} { die "[file tail $file] does not begin as a manifest of a guest image" }
+    if {$name ne "ztcl-guest"} { die "the manifest is of the image $name, not of ztcl-guest" }
+    if {$v ne $version} { die "the manifest is of the version $v, not of $version" }
+    return $n
+}
+
 proc run {args} {
     puts "\$ [join $args]"
     if {[catch {exec {*}$args >@ stdout 2>@ stderr} err]} { die "failed: [lindex $args 0] [lindex $args 1]" }
@@ -22,18 +49,36 @@ proc tagCommit {repo tag} {
 }
 
 # Each file of the folder DL but the signatures must have a build
-# attestation of release.yml for the tag at COMMIT.
-proc attested {dl repo tag commit} {
+# attestation of the workflow WORKFLOW for the tag at COMMIT.
+proc attested {dl repo tag commit workflow} {
     foreach f [lsort [glob -directory $dl -tails *]] {
         if {[string match *.sig $f]} continue
         if {[catch {exec gh attestation verify $dl/$f -R $repo \
-                --signer-workflow $repo/.github/workflows/release.yml \
+                --signer-workflow $repo/.github/workflows/$workflow \
                 --source-ref refs/tags/$tag --source-digest $commit \
                 --deny-self-hosted-runners 2>@1} out]} {
-            die "$f has no build attestation of release.yml at $commit: [string trim $out]"
+            die "$f has no build attestation of $workflow at $commit: [string trim $out]"
         }
     }
-    puts "each file of $tag was built by release.yml at $commit"
+    puts "each file of $tag was built by $workflow at $commit"
+}
+
+# Each name in SHA256SUMS must be a file of this version, so the signature
+# of one release fits no other one. The processor or the system stands right
+# behind the version: a file of 1.0.0-beta.29 is no file of 1.0.0.
+proc fitsVersion {name version} {
+    set v [string map {. {\.}} $version]
+    set target {(aarch64|x86_64)-(linux|macos|windows)(-gnu|-musl)?}
+    regexp "^((lib)?ztcl(8\\.6)?-$v-($target|wasm)(\\.symbols)?\\.(tar\\.gz|zip)|ztcl-runtime-$v-(((sdk|speech)-)?$target|docs)\\.gz|ztcl-runtimes-$v\\.json)\$" $name
+}
+proc namesFit {dl version} {
+    set ch [open $dl/SHA256SUMS]
+    set text [string trim [read $ch]]
+    close $ch
+    foreach line [split $text \n] {
+        set name [string range $line 66 end]
+        if {![fitsVersion $name $version]} { die "SHA256SUMS names $name, which is no file of ztcl $version" }
+    }
 }
 
 # The draft can change after the download. GitHub gives the sha256 of each
