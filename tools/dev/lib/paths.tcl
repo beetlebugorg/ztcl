@@ -32,6 +32,7 @@ namespace eval dev::paths {
         bootconf    src/image/bootconf.zig
         cmdline     src/image/cmdline.zig
         pdf         src/pdf/pdf.zig
+        wit         src/wasmrt/wit.zig
         inflate     src/inflate.zig
         html        src/html/html.zig
         bytescan    src/bytescan.zig
