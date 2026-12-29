@@ -181,6 +181,20 @@ test "types of a WIT text that nest too deep" {
     try std.testing.expect(std.mem.startsWith(u8, try check(a, out.items, ""), "the component imports"));
 }
 
+test "a chain of use lines in a WIT text" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    for ([_]usize{ 20, 21 }, [_]?[]const u8{ null, "\"a:b/i21\" has no type \"t\" within 20 \"use\" lines" }) |n, want| {
+        var out: std.ArrayList(u8) = .empty;
+        try out.appendSlice(a, "package a:b; interface i0 { type t = u8; }");
+        for (1..n + 1) |i| try out.print(a, "interface i{d} {{ use i{d}.{{t}}; }}", .{ i, i - 1 });
+        try out.print(a, "world plugin {{ import i{d}; }}", .{n});
+        const got = try check(a, out.items, "");
+        if (want) |w| try std.testing.expectEqualStrings(w, got) else try std.testing.expect(std.mem.startsWith(u8, got, "the component imports"));
+    }
+}
+
 test "cut and changed WIT texts" {
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena.deinit();

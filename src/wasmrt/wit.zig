@@ -175,12 +175,16 @@ pub const Ref = struct { iface: *const Iface, name: []const u8, def: *const Def 
 pub const Ifaces = std.StringArrayHashMapUnmanaged(*Iface);
 pub const Worlds = std.StringArrayHashMapUnmanaged(*World);
 
-/// The definition of the name `n` in `it`, or null. A chain of `use` lines
-/// has at most 1,000 steps.
+/// The most `use` lines between a name and its definition. Each use of the
+/// name walks them again, so a long chain with many uses costs much time.
+pub const max_uses = 20;
+
+/// The definition of the name `n` in `it`, or null when there is none
+/// within `max_uses` lines.
 pub fn resolve(ifaces: *const Ifaces, it: *const Iface, n: []const u8) ?Ref {
     var at = it;
     var nm = n;
-    for (0..1_000) |_| {
+    for (0..max_uses + 1) |_| {
         if (at.defs.getPtr(nm)) |d| return .{ .iface = at, .name = nm, .def = d };
         const u = at.uses.get(nm) orelse return null;
         at = ifaces.get(u.iface) orelse return null;

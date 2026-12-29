@@ -136,7 +136,21 @@ pub const Check = struct {
     }
 
     fn find(k: *Check, it: *const wit.Iface, n: []const u8) Error!wit.Ref {
-        return wit.resolve(&k.ifaces, it, n) orelse k.fail(error.Wit, "\"{s}\" has no type \"{s}\"", .{ it.id, n });
+        if (wit.resolve(&k.ifaces, it, n)) |r| return r;
+        const why = if (k.longChain(it, n)) std.fmt.comptimePrint(" within {d} \"use\" lines", .{wit.max_uses}) else "";
+        return k.fail(error.Wit, "\"{s}\" has no type \"{s}\"{s}", .{ it.id, n, why });
+    }
+
+    /// True when the `use` lines of the name go on after `max_uses` of them.
+    fn longChain(k: *Check, it: *const wit.Iface, n: []const u8) bool {
+        var at = it;
+        var nm = n;
+        for (0..wit.max_uses + 1) |_| {
+            const u = at.uses.get(nm) orelse return false;
+            at = k.ifaces.get(u.iface) orelse return false;
+            nm = u.name;
+        }
+        return true;
     }
 
     /// The levels of a definition and of the types in it.
