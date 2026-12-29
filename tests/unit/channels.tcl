@@ -119,6 +119,49 @@ test {a flush in the write method after a part of the bytes} {
     close $c
     set log
 } {hello. llo. llo. more.} -allow channels -setup $setup
+set own {
+    proc own {op ch args} {
+        if {$op eq "initialize"} {return {initialize finalize watch write}}
+        if {$op ne "write"} return
+        lappend ::log [lindex $args 0]
+        if {[llength $::log] > 20} {error "no end"}
+        puts -nonewline $ch $::more
+        return [string length [lindex $args 0]]
+    }
+    set log {}
+}
+test {a flush ends when each call of the write method writes again} {
+    set more x
+    set c [chan create write own]
+    puts -nonewline $c ABC
+    flush $c
+    lappend log [chan pending output $c]
+    flush $c
+    lappend log [chan pending output $c]
+} {ABC 1 x 1} -allow channels -setup $own
+test {a flush writes the full buffers of the write method} {
+    set more x
+    set c [chan create write own]
+    fconfigure $c -buffersize 10
+    puts -nonewline $c ABC
+    set more 0123456789ab
+    flush $c
+    lappend log |
+    set more {}
+    flush $c
+    lindex $log 2
+} 0123456789 -allow channels -setup {
+    proc own {op ch args} {
+        if {$op eq "initialize"} {return {initialize finalize watch write}}
+        if {$op ne "write"} return
+        lappend ::log [lindex $args 0]
+        set new $::more
+        set ::more {}
+        puts -nonewline $ch $new
+        return [string length [lindex $args 0]]
+    }
+    set log {}
+}
 test {output that waits after EAGAIN goes at the write event} {
     set plan wait
     set c [chan create write h]
