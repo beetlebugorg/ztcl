@@ -58,7 +58,7 @@ A command that reaches the host, such as `open` or `socket`, exists only after t
 | Interpreter features | `ns.zig` | `ns.zig`, `nsended.zig`, `trace.zig`, `coro.zig`, `infoframe.zig`, `builtinens*.zig` |
 | Capabilities and build features | `caps.zig` | `caps.zig`, `features.zig`, `features_table.zig` |
 | Commands of the language | `cmds.zig` | `cmds.zig`, `listcmd.zig`, `listsort.zig`, `stringcmd.zig`, `dict.zig`, `format.zig`, `regex.zig`, `oo.zig`, `mathns.zig`, `math9.zig`, `tcl9.zig`, `extra.zig` (`array` and others), `more.zig` (`lset`, `lsort`, `binary`, `scan`) |
-| Child interpreters | `child.zig` | `child.zig`, `interplimit.zig` |
+| Child interpreters | `child.zig` | `child.zig`, `childsafe.zig`, `interplimit.zig` |
 | Commands made from an API model | `model.zig` | `model.zig`, `tclcommand.zig` |
 | Packages and modules | `pkg.zig` | `pkg.zig`, `modules.zig`, `tcllib.zig`, `library.tcl`, `httpmod.zig`, `native_ext.zig`, `hello.zig` (test modules) |
 | Modules with no folder | the file of the module | `agent.*`, `ai.*`, `codetools.*`, `codeclaude.tcl`, `disasm.zig`, `vt.zig` |
