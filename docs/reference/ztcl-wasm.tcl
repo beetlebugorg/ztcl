@@ -112,11 +112,11 @@ command ztcl::wasm {
     }
 
     subcommand instantiate {
-        synopsis {ztcl::wasm instantiate MODULE ?-imports DICT? ?-link DICT? ?-wasi DICT? ?-command NAME? ?-limit UNITS?}
+        synopsis {ztcl::wasm instantiate MODULE ?-imports DICT? ?-link DICT? ?-wasi DICT? ?-command NAME? ?-limit UNITS? ?-most BYTES?}
         summary {Links the imports of a module, runs its start function, and gives an instance handle.}
         description {Makes an instance of MODULE with its own memory, tables, and globals. It links each import, runs the start function of the module, and gives the instance handle. An import with no value is an error with the code `ZTCL WASM LINK`. A module that imports from `wasi_snapshot_preview1` and exports `_initialize`, a WASI reactor, runs `_initialize` after the start function.
 
-        MODULE can be a component handle. Only `-imports` and `-limit` are options then. The dict of `-imports` has a command prefix for each imported function, and a dict of names and command prefixes for each imported interface. An import with no value is an error that names it, before code of the component runs.}
+        MODULE can be a component handle. Only `-imports`, `-limit`, and `-most` are options then. `-most` is the most bytes that the values of one call can have in the memory of the component, in and out, and it is 1,048,576 without the option. The dict of `-imports` has a command prefix for each imported function, and a dict of names and command prefixes for each imported interface. An import with no value is an error that names it, before code of the component runs.}
         returns {An instance handle.}
         see {{ztcl::wasm call} {ztcl::wasm new} {ztcl::wasm delete}}
         argument MODULE {
@@ -135,7 +135,7 @@ command ztcl::wasm {
         } {missing import "env" "log"} {ZTCL WASM LINK}
         error {ztcl::wasm instantiate $w} {can not find wasm module "wasm0"} {ZTCL WASM HANDLE}
         error {ztcl::wasm instantiate $m -bogus 1} {bad option "-bogus": must be -command, -imports, -limit, -link, or -wasi} {TCL LOOKUP INDEX option}
-        error {ztcl::wasm instantiate} {wrong # args: should be "ztcl::wasm instantiate module ?-imports dict? ?-link dict? ?-wasi dict? ?-command name? ?-limit units?"} {TCL WRONGARGS}
+        error {ztcl::wasm instantiate} {wrong # args: should be "ztcl::wasm instantiate module ?-imports dict? ?-link dict? ?-wasi dict? ?-command name? ?-limit units? ?-most bytes?"} {TCL WRONGARGS}
         option -imports {
             value DICT
             type {dict of dicts}
@@ -196,6 +196,12 @@ command ztcl::wasm {
                 adder
             } {wrong # args: should be "adder func ?arg ...?"} {TCL WRONGARGS}
         }
+        option -most {
+            value BYTES
+            type integer
+            summary {Gives the most bytes of the values of one call of a component.}
+            description {The count has the arguments and the results together, in the memory of the component. A call with more bytes is an error with the code `ZTCL WASM MOST`. The default is 1,048,576.}
+        }
         option -limit {
             value UNITS
             type integer
@@ -206,14 +212,14 @@ command ztcl::wasm {
                 # a start function that loops forever
                 ztcl::wasm instantiate [ztcl::wasm new [binary decode hex 0061736d01000000010401600000030201000801000a0901070003400c000b0b]] -limit 50
             } {wasm trap: compute limit reached} {ZTCL WASM LIMIT}
-            error {ztcl::wasm instantiate $m -limit} {wrong # args: should be "ztcl::wasm instantiate module ?-imports dict? ?-link dict? ?-wasi dict? ?-command name? ?-limit units?"} {TCL WRONGARGS}
+            error {ztcl::wasm instantiate $m -limit} {wrong # args: should be "ztcl::wasm instantiate module ?-imports dict? ?-link dict? ?-wasi dict? ?-command name? ?-limit units? ?-most bytes?"} {TCL WRONGARGS}
         }
     }
 
     subcommand call {
-        synopsis {ztcl::wasm call INSTANCE FUNCTION ?-limit UNITS? ?-raw? ?--? ?ARG ...?}
+        synopsis {ztcl::wasm call INSTANCE FUNCTION ?-limit UNITS? ?-most BYTES? ?-raw? ?--? ?ARG ...?}
         summary {Calls an exported function and gives its result.}
-        description {Calls the export FUNCTION of INSTANCE with the ARG values, one for each parameter. It gives the result, a list for more than one result, or an empty string for none. The options come after FUNCTION, and the first word that is not an option is the first ARG. After an error in a call of a component instance, each later call of that instance is an error with the code `ZTCL WASM BROKEN`. A word of a dash and a letter that is no number, such as `-bogus`, is an unknown option and an error. A negative number, `-inf`, and `-nan` are arguments.}
+        description {Calls the export FUNCTION of INSTANCE with the ARG values, one for each parameter. It gives the result, a list for more than one result, or an empty string for none. The options come after FUNCTION, and the first word that is not an option is the first ARG. [Components](../modules/wasm.md#components) has the Tcl form of each type of a component. `-most` sets the most bytes for the values of this call of a component instance, and more bytes give `ZTCL WASM MOST`. After an error in a call of a component instance, each later call of that instance is an error with the code `ZTCL WASM BROKEN`. A word of a dash and a letter that is no number, such as `-bogus`, is an unknown option and an error. A negative number, `-inf`, and `-nan` are arguments.}
         returns {The result, a list of the results, or an empty string.}
         see {{ztcl::wasm exports} {ztcl::wasm instantiate}}
         argument INSTANCE {
@@ -252,7 +258,7 @@ command ztcl::wasm {
         error {ztcl::wasm call $w nope} {the instance has no export "nope"} {ZTCL WASM EXPORT}
         error {ztcl::wasm call $w -raw add 1 2} {the instance has no export "-raw"} {ZTCL WASM EXPORT}
         error {ztcl::wasm call $m add 1 2} {can not find wasm instance "wasmmod0"} {ZTCL WASM HANDLE}
-        error {ztcl::wasm call $w} {wrong # args: should be "ztcl::wasm call instance function ?-limit units? ?-raw? ?--? ?arg ...?"} {TCL WRONGARGS}
+        error {ztcl::wasm call $w} {wrong # args: should be "ztcl::wasm call instance function ?-limit units? ?-most bytes? ?-raw? ?--? ?arg ...?"} {TCL WRONGARGS}
         option -limit {
             value UNITS
             type integer
@@ -269,6 +275,12 @@ command ztcl::wasm {
             error {ztcl::wasm call $w add -limit -1 1 2} {the limit must be 0 or more} {ZTCL WASM LIMIT}
             error {ztcl::wasm call $w add -limit x 1 2} {expected integer but got "x"} {TCL VALUE NUMBER}
             error {ztcl::wasm call $w add -limit} {missing value for option "-limit"} NONE
+        }
+        option -most {
+            value BYTES
+            type integer
+            summary {Gives the most bytes of the values of this call of a component.}
+            description {The count has the arguments and the results together, in the memory of the component. A call with more bytes is an error with the code `ZTCL WASM MOST`. The default is the limit of the instance.}
         }
         option -raw {
             type flag

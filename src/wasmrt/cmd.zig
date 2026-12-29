@@ -876,7 +876,7 @@ fn instantiate(it: *Interp, mr: *ModRec, o: InstOpts) Error!struct { rec: *Rec, 
 }
 
 fn cmdInstantiate(it: *Interp, argv: []const Value) Error!Value {
-    if (argv.len < 3 or argv.len % 2 != 1) return it.wrongArgs("ztcl::wasm instantiate module ?-imports dict? ?-link dict? ?-wasi dict? ?-command name? ?-limit units?");
+    if (argv.len < 3 or argv.len % 2 != 1) return it.wrongArgs("ztcl::wasm instantiate module ?-imports dict? ?-link dict? ?-wasi dict? ?-command name? ?-limit units? ?-most bytes?");
     if (comps.isComponent(try it.str(argv[2]))) return comps.cmdInstantiate(it, argv);
     const mr = try findModule(it, argv[2]);
     var o: InstOpts = .{};
@@ -894,7 +894,7 @@ fn exportFunc(it: *Interp, rec: *Rec, name: []const u8) Error!u32 {
 }
 
 fn cmdCall(it: *Interp, argv: []const Value) Error!Value {
-    if (argv.len < 4) return it.wrongArgs("ztcl::wasm call instance function ?-limit units? ?-raw? ?--? ?arg ...?");
+    if (argv.len < 4) return it.wrongArgs("ztcl::wasm call instance function ?-limit units? ?-most bytes? ?-raw? ?--? ?arg ...?");
     if (comps.isInstance(try it.str(argv[2]))) return comps.cmdCall(it, argv);
     const rec = try findInst(it, argv[2]);
     if (rec.inst.dead) return it.failCode("ZTCL WASM HANDLE", "the instance is deleted", .{});

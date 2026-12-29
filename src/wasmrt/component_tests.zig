@@ -187,7 +187,7 @@ test "component: imports are Tcl commands" {
     try expect("ztcl::wasm instantiate $c", "!missing imports \"twice\", \"demo:host/clock@1.0.0 now\"");
     try expect("ztcl::wasm instantiate $c -imports {twice twice}", "!missing import \"demo:host/clock@1.0.0 now\"");
     try expect("ztcl::wasm instantiate $c -imports {twice {} demo:host/clock@1.0.0 {now x}}", "!the command for the import \"twice\" is empty");
-    try expect("ztcl::wasm instantiate $c -wasi {}", "!bad option \"-wasi\" for a component: must be -imports or -limit");
+    try expect("ztcl::wasm instantiate $c -wasi {}", "!bad option \"-wasi\" for a component: must be -imports, -limit, or -most");
 }
 
 test "component: a start function calls an import, and an error ends the instance" {
@@ -215,7 +215,7 @@ test "component: limits" {
 }
 
 test "component: no import after the return, and no call inside a call" {
-    try expect("ztcl::wasm call $w after", "!wasm trap: call of an import after the return");
+    try expect("ztcl::wasm call $w after", "!wasm trap: cannot leave component instance");
     try expect("proc twice {x} { ztcl::wasm call $::w add 1 2 }; ztcl::wasm call $w four 5", "!a call of the component instance runs");
     try expect("proc twice {x} { ztcl::wasm delete $::w }; ztcl::wasm call $w four 5", "!a call of the component instance runs");
     try expect("proc twice {x} { catch {ztcl::wasm delete $::c}; return 1 }; ztcl::wasm call $w four 5", "1");

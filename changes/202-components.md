@@ -1,2 +1,2 @@
 <!-- area: ztcl::wasm -->
-- **Components of WebAssembly** (#202). `ztcl::wasm component` decodes a component, and `instantiate`, `call`, `imports`, `exports`, `info`, and `delete` take its handle. A component imports Tcl commands with `-imports`, and it gets no other function. The values of a call are numbers, `bool`, and `char` at this time.
+- **Components of WebAssembly** (#202). `ztcl::wasm component` decodes a component, and `instantiate`, `call`, `imports`, `exports`, `info`, and `delete` take its handle. A component imports Tcl commands with `-imports`, and it gets no other function. Each type of WIT has a Tcl form: a record is a dict, a list is a list, and a variant is the name of its case with the value. `-most` limits the bytes of the values of a call.
