@@ -141,6 +141,34 @@ The values of one call have a limit of 1,048,576 bytes in the memory of the comp
 
 ztcl does not read resources, streams, async functions, and components inside a component. A component with one of them is an error with the code `ZTCL WASM COMPONENT UNSUPPORTED`.
 
+### A WIT file for plugins
+
+A program that loads components of other people can keep its own WIT file. `-wit` gives the text of the file, and `-world` gives the name of a world in it. ztcl then refuses a component that imports a function outside the world, that has another type, or that has no function for an export of the world. The error comes before any code of the component runs.
+
+```tcl
+set c [ztcl::wasm component $bytes -wit $wit -world plugin]
+```
+
+```text
+the component imports what the world "plugin" does not have: "open"
+```
+
+A component can leave out an import of the world, and it can have more exports. Without `-wit`, a component has the types that it brings.
+
+[`examples/wasm/component`](../../examples/wasm/component) has a WIT file, a host in Tcl, and the same plugin in Rust and in Zig. The top of each source has the commands that build it. The host calls the plugin with a list of records:
+
+```sh
+ztcl --allow file,channels --tclsh host.tcl rust.wasm
+```
+
+```text
+2 readings
+ok {show {{name {now kitchen} value 21.5} {name {now porch} value -2.0}}}
+0 readings
+ok nothing
+error {no news}
+```
+
 ### Errors
 
 An error in a call can stop the code in the middle of its work. The instance is then broken, and each later call of it is an error with the code `ZTCL WASM BROKEN`. Make a new instance of the component to go on.

@@ -1,0 +1,5 @@
+2 readings
+ok {show {{name {now kitchen} value 21.5} {name {now porch} value -2.0}}}
+0 readings
+ok nothing
+error {no news}

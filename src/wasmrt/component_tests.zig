@@ -269,7 +269,7 @@ test "component: what ztcl does not read is an error with its name" {
 test "component: an invalid component is an error" {
     for (invalid) |x| try expectDecode(x, error.Invalid);
     try expect("ztcl::wasm component {}", "!malformed component: the bytes do not begin as a component at byte 0");
-    try expect("ztcl::wasm component", "!wrong # args: should be \"ztcl::wasm component bytes\"");
+    try expect("ztcl::wasm component", "!wrong # args: should be \"ztcl::wasm component bytes ?-wit text? ?-world name?\"");
 }
 
 fn expectDecode(x: Case, want: anyerror) !void {

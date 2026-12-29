@@ -1,0 +1,23 @@
+package example:readings@1.0.0;
+
+interface types {
+  record reading {
+    name: string,
+    value: f64,
+  }
+
+  variant answer {
+    show(list<reading>),
+    nothing,
+  }
+}
+
+world plugin {
+  use types.{reading, answer};
+
+  /// Prints a line on the host.
+  import log: func(line: string);
+
+  /// Gives the readings to show. The error has the reason.
+  export look: func(news: string, old: list<reading>) -> result<answer, string>;
+}
