@@ -20,11 +20,11 @@ WebAssembly Community Group, "Extended Constant Expressions" proposal. https://g
 
 ## The component model
 
-WebAssembly Community Group, "Component Model": `Binary.md`, `CanonicalABI.md`, and `Explainer.md` in `design/mvp` of https://github.com/WebAssembly/component-model.
+WebAssembly Community Group, "Component Model": `Binary.md`, `CanonicalABI.md`, `Explainer.md`, and `WIT.md` in `design/mvp` of https://github.com/WebAssembly/component-model.
 
 **License:** Apache License 2.0.
 
-**How ztcl uses it:** `src/wasmrt/component.zig` follows `Binary.md` for the sections and the types, and `CanonicalABI.md` for the core type of a lifted function. `src/wasmrt/component_cmd.zig` follows `CanonicalABI.md` for the values, the post-return function, and the rules for a call that calls back.
+**How ztcl uses it:** `src/wasmrt/component.zig` follows `Binary.md` for the sections and the types, and `CanonicalABI.md` for the core type of a lifted function. `src/wasmrt/component_cmd.zig` follows `CanonicalABI.md` for the values, the post-return function, and the rules for a call that calls back. `src/wasmrt/wit.zig` follows `WIT.md`.
 
 ## The spec test suite
 

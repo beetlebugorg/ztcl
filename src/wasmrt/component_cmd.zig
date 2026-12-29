@@ -31,6 +31,8 @@ const Component = component.Component;
 const Ty = component.Ty;
 const Pass = @import("component_values.zig").Pass;
 const cmds = @import("cmd.zig");
+const Check = @import("component_wit.zig").Check;
+const nameOf = @import("component_wit.zig").nameOf;
 const State = cmds.State;
 
 pub const CompRec = struct {
@@ -178,8 +180,21 @@ pub fn delete(it: *Interp, v: Value) Error!void {
 const wasi_help = "In Rust, build the plugin for the target wasm32-unknown-unknown";
 
 pub fn cmdComponent(it: *Interp, argv: []const Value) Error!Value {
-    if (argv.len != 3) return it.wrongArgs("ztcl::wasm component bytes");
+    if (argv.len < 3) return it.wrongArgs("ztcl::wasm component bytes ?-wit text? ?-world name?");
     const bytes = try more.bytesOf(it, argv[2]);
+    var wit_text: ?[]const u8 = null;
+    var world: []const u8 = "";
+    var i: usize = 3;
+    while (i < argv.len) : (i += 2) {
+        const k = try it.str(argv[i]);
+        if (i + 1 >= argv.len) return it.fail("missing value for option \"{s}\"", .{k});
+        if (std.mem.eql(u8, k, "-wit")) {
+            wit_text = try it.str(argv[i + 1]);
+        } else if (std.mem.eql(u8, k, "-world")) {
+            world = try it.str(argv[i + 1]);
+        } else return it.failCode("TCL LOOKUP INDEX option", "bad option \"{s}\": must be -wit or -world", .{k});
+    }
+    if (world.len > 0 and wit_text == null) return it.failCode("ZTCL WASM WIT", "-world needs -wit", .{});
     const st = try cmds.state(it);
     const gpa = cmds.storeAlloc(st);
     var diag: mod.Diag = .{};
@@ -194,6 +209,7 @@ pub fn cmdComponent(it: *Interp, argv: []const Value) Error!Value {
         },
     };
     errdefer c.deinit();
+    if (wit_text) |text| try checkWorld(it, c, text, world);
     const r = try gpa.create(CompRec);
     errdefer gpa.destroy(r);
     r.* = .{ .c = c };
@@ -205,6 +221,18 @@ pub fn cmdComponent(it: *Interp, argv: []const Value) Error!Value {
     try it.hold(r.kept);
     st.comps.appendAssumeCapacity(r);
     return .{ .str = try std.fmt.allocPrint(it.alloc(), comp_prefix ++ "{d}", .{st.comps.items.len - 1}) };
+}
+
+/// Checks the component against the world of `-wit`, before any code runs.
+fn checkWorld(it: *Interp, c: *const Component, text: []const u8, world: []const u8) Error!void {
+    try it.spendUnits(1 + text.len / 64);
+    var k: Check = .{ .a = it.alloc(), .c = c };
+    k.run(text, world) catch |e| return switch (e) {
+        error.OutOfMemory => error.OutOfMemory,
+        error.Wit => it.failCode("ZTCL WASM WIT", "wrong WIT text: {s}", .{k.msg}),
+        error.World => it.failCode("ZTCL WASM COMPONENT WORLD", "{s}", .{k.msg}),
+        error.Unsupported => it.failCode("ZTCL WASM COMPONENT UNSUPPORTED", "{s}, which ztcl does not support", .{k.msg}),
+    };
 }
 
 /// Fills `out` with the names of each type of `c`. The result is the list
@@ -278,10 +306,6 @@ pub fn externOf(r: *const InstRec, p: component.Place) exec.Extern {
         .global => .{ .global = inst.globals[e.index] },
         .tag => .{ .tag = inst.tags[e.index] },
     };
-}
-
-fn nameOf(a: std.mem.Allocator, i: component.Import) ![]const u8 {
-    return if (i.module.len == 0) i.name else std.fmt.allocPrint(a, "{s} {s}", .{ i.module, i.name });
 }
 
 /// The command prefixes of the imports of `c`, from the dict of `-imports`.

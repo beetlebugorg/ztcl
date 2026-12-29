@@ -84,14 +84,26 @@ command ztcl::wasm {
     }
 
     subcommand component {
-        synopsis {ztcl::wasm component BYTES}
+        synopsis {ztcl::wasm component BYTES ?-wit TEXT? ?-world NAME?}
         summary {Decodes and checks the bytes of a component, and gives a component handle.}
-        description {Decodes the byte string BYTES as a component of WebAssembly, checks it, and gives a component handle for `instantiate`, `imports`, `exports`, `info`, and `delete`. A component that is not well formed gives `ZTCL WASM MALFORMED`, and a component that does not validate gives `ZTCL WASM INVALID`, each with the offset of the byte. A component with a part that ztcl does not read, such as a resource, an async function, or a component inside a component, gives `ZTCL WASM COMPONENT UNSUPPORTED`. A component that imports an interface of WASI gives `ZTCL WASM COMPONENT WASI`, with the name of each interface.}
+        description {Decodes the byte string BYTES as a component of WebAssembly, checks it, and gives a component handle for `instantiate`, `imports`, `exports`, `info`, and `delete`. A component that is not well formed gives `ZTCL WASM MALFORMED`, and a component that does not validate gives `ZTCL WASM INVALID`, each with the offset of the byte. A component with a part that ztcl does not read, such as a resource, an async function, or a component inside a component, gives `ZTCL WASM COMPONENT UNSUPPORTED`. A component that imports an interface of WASI gives `ZTCL WASM COMPONENT WASI`, with the name of each interface.
+
+            With `-wit`, the component must match a world of the WIT text TEXT. Each import of the component must be in the world, and each export of the world must be in the component, with equal types. A component that does not match gives `ZTCL WASM COMPONENT WORLD`, and a wrong text gives `ZTCL WASM WIT`.}
         returns {A component handle.}
         see {{ztcl::wasm instantiate} {ztcl::wasm call} {ztcl::wasm new}}
         argument BYTES {
             type {byte string}
             summary {The bytes of a component.}
+        }
+        option -wit {
+            value TEXT
+            type {string}
+            summary {A WIT text with one package.}
+        }
+        option -world {
+            value NAME
+            type {string}
+            summary {The name of a world in the WIT text, for a text with more than one world.}
         }
         example {
             # (import "log" (func (param "x" s32))) and (export "add" (func (param "a" s32) (param "b" s32) (result s32)))
@@ -108,7 +120,16 @@ command ztcl::wasm {
             # (component (component))
             ztcl::wasm component [binary decode hex 0061736d0d00010004080061736d0d000100]
         } {the component has a component inside a component at byte 10, which ztcl does not read} {ZTCL WASM COMPONENT UNSUPPORTED}
-        error {ztcl::wasm component} {wrong # args: should be "ztcl::wasm component bytes"} {TCL WRONGARGS}
+        error {
+            set bytes [binary decode hex 0061736d0d000100070801400101787a01000a080100036c6f67010008050101000000014f0061736d01000000010b0260017f0060027f7f017f0209010168036c6f670000030201010707010361646400010a0d010b0020001000200020016a0b0011046e616d650002016d01060100036c6f670210020101036c6f67000000000101681200070b01400201617a01627a007a060901000001010361646408060100000100010b0901000361646401010000300e636f6d706f6e656e742d6e616d65010600000100016c010600110100016d01060012010101690107010100036c6f67]
+            ztcl::wasm component $bytes -wit {
+                package demo:sum;
+                world plugin {
+                    export add: func(a: s32, b: s32) -> s32;
+                }
+            }
+        } {the component imports what the world "plugin" does not have: "log"} {ZTCL WASM COMPONENT WORLD}
+        error {ztcl::wasm component} {wrong # args: should be "ztcl::wasm component bytes ?-wit text? ?-world name?"} {TCL WRONGARGS}
     }
 
     subcommand instantiate {

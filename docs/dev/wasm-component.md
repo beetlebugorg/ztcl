@@ -8,7 +8,7 @@ A component is a set of WebAssembly modules with typed functions. A program in R
 |---|---|
 | Decode a component, link its imports to Tcl commands, and call functions of numbers. | Done. |
 | Pass texts, lists, records, variants, options, results, enums, and flags. | Done. |
-| Check a component against a WIT file with `-wit` and `-world`. Add an example in Rust and in Zig. | Next. |
+| Check a component against a WIT file with `-wit` and `-world`. Add an example in Rust and in Zig. | Done. |
 
 ## What ztcl reads
 
@@ -51,6 +51,22 @@ The calls of `realloc` have the order and the sizes of the specification. One th
 Measured with the release build on x86-64 Linux: a call with a text and a list of one record, and a result of the same size, needs 0.9 µs. A list of 1,000 records with a text and two numbers, in and out, needs 530 µs. A byte array of 500,000 bytes, in and out, needs 55 µs.
 
 `src/wasmrt/component_values_tests.zig` has a component whose functions give the address and the length of their choice, and a `realloc` that gives a wrong address, calls an import, or traps.
+
+## The check against a WIT file
+
+A plugin host writes a WIT file, and a stranger writes the component. `-wit` gives ztcl the text of the host, and `src/wasmrt/component_wit.zig` compares the component with one world of it. The check runs in `ztcl::wasm component`, before any code of the component.
+
+- Each import of the component must be in the world, with an equal type. The error names the imports that are not there, 20 at most.
+- Each export of the world must be in the component, with an equal type.
+- The component can leave out an import of the world, and it can have more exports.
+- Two types are equal when their structure is equal: the kind, and the names and the types of the fields, the cases, and the parameters, in the same order. The name of a type does not count, because a component can leave it out.
+- The name of an interface counts with its version. `demo:house/clock@1.2.0` and `demo:house/clock@1.2.1` are two interfaces.
+
+`src/wasmrt/wit.zig` reads the text. `tools/wasm/witgen/` uses the same file for the bindings of WASI. The parser reads one text with one `package` line. It stops with `ZTCL WASM WIT` for a package inside the text, an `include` with other names, and an `@unstable` item. A world that exports an interface, or that has an async function, a resource, a stream, or a future, gives `ZTCL WASM COMPONENT UNSUPPORTED`. A `use` line outside an interface and a world has no effect, so its names are unknown later.
+
+The types of the text nest 200 levels at most, with the names between them. The check compares each named type one time, so a type that has another type two times does not double the work.
+
+`src/wasmrt/component_wit_tests.zig` cuts the text at each byte, and makes 5,000 texts with changed bytes. A test outside the repository made 3,600 pairs of a component and a WIT file with `wasm-tools`, and compared the answer of ztcl with the types that it wrote to the files.
 
 ## Checks of the decoder
 

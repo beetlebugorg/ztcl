@@ -86,6 +86,25 @@ check device-examples wasi -needs cargo {
     }
 }
 
+# The component example in Rust and Zig gives the output of its
+# expected.txt, and the host checks each component against plugin.wit
+# (ztcl#202).
+check component-example wasi -needs {cargo wasm-tools} {
+    set z [file normalize [runner]]
+    set d examples/wasm/component
+    set o [file join [env DEV_RUN] component]
+    file mkdir $o
+    sh [wasmRust]cargo build --release --target wasm32-unknown-unknown --manifest-path $d/Cargo.toml --target-dir $o/rust
+    sh wasm-tools component new $o/rust/wasm32-unknown-unknown/release/component_plugin.wasm -o $o/rust.wasm
+    sh zig build-exe $d/main.zig -target wasm32-freestanding -fno-entry -rdynamic -O ReleaseSmall -femit-bin=$o/core.wasm
+    sh wasm-tools component embed --world plugin $d/plugin.wit $o/core.wasm -o $o/embed.wasm
+    sh wasm-tools component new $o/embed.wasm -o $o/zig.wasm
+    foreach lang {rust zig} {
+        set r [prog $z --allow file,channels --tclsh $d/host.tcl $o/$lang.wasm]
+        want $lang [dict get $r out] [string trimright [dev::read $d/expected.txt] \n]
+    }
+}
+
 }
 
 # The prefix of a shell command that runs a Rust with the standard

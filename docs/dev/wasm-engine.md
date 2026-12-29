@@ -12,6 +12,8 @@ ztcl is a WebAssembly host: `ztcl::wasm` decodes, validates, and runs wasm modul
 | `src/wasmrt/cmd.zig` | The command `ztcl::wasm` (module `ztcl::wasm`, flag `-Dmod-wasmrt`). |
 | `src/wasmrt/component.zig` | The decoder of components, and the check of their types. |
 | `src/wasmrt/component_cmd.zig` | The part of `ztcl::wasm` for components: the links and the calls. |
+| `src/wasmrt/component_wit.zig` | The check of a component against a world of a WIT text. |
+| `src/wasmrt/wit.zig` | The lexer and the parser of WIT, which `tools/wasm/witgen/` uses too. |
 | `src/wasmrt/spec_runner.zig` | The runner of the spec tests: `zig build wasm-spec -- FILE.json...`. |
 | `tests/wasm/` | WASI programs in C, Zig, and Go, and `run.sh`, which builds them and compares the output of ztcl with wasmtime. |
 

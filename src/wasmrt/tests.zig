@@ -764,4 +764,5 @@ test {
     _ = @import("gc_tests.zig");
     _ = @import("component_tests.zig");
     _ = @import("component_values_tests.zig");
+    _ = @import("component_wit_tests.zig");
 }

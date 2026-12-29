@@ -34,7 +34,7 @@ An import can be a Tcl command. `hostCall` in `cmd.zig` runs it, and that comman
 | The machine code | `jit_x64.zig` and `jit_a64.zig`, with `jit_x64_simd.zig` and `jit_a64_simd.zig` for SIMD |
 | The registers that the JIT gives to values | `jit_cache.zig` |
 | Helpers and traps of the machine code | `jit_rt.zig` |
-| Components | `component.zig` for the bytes and the types, `component_cmd.zig` for the links and the calls, and `component_values.zig` for the values of a call |
+| Components | `component.zig` for the bytes and the types, `component_cmd.zig` for the links and the calls, and `component_values.zig` for the values of a call, and `component_wit.zig` with `wit.zig` for the check against a WIT file |
 | WASI preview 1 (files, clock, arguments) | `wasi.zig` |
 | The features of ztcl for a module, such as `vm` or `location` | `host.tcl`, `host_vm.tcl`, `host_device.tcl` |
 | C packages of Tcl in WebAssembly | `cext.zig` |

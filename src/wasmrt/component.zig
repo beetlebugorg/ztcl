@@ -31,6 +31,7 @@
 const std = @import("std");
 const Allocator = std.mem.Allocator;
 const mod = @import("module.zig");
+const wit = @import("wit.zig");
 const ValType = mod.ValType;
 const Reader = mod.Reader;
 
@@ -230,7 +231,7 @@ const Decoder = struct {
 
     fn label(d: *Decoder, r: *Reader, names: *Names) Error![]const u8 {
         const s = try d.name(r);
-        if (!isLabel(s)) return invalid(r, "malformed label");
+        if (!wit.isLabel(s)) return invalid(r, "malformed label");
         try d.unique(r, names, s);
         return s;
     }
@@ -239,7 +240,7 @@ const Decoder = struct {
     fn externName(d: *Decoder, r: *Reader, names: *Names) Error![]const u8 {
         const s = try d.a.dupe(u8, try rawExternName(r));
         if (s.len > 0 and s[0] == '[') return unsupported(r, "a resource or an async function");
-        if (!isLabel(s) and !isInterface(s)) return invalid(r, "malformed name");
+        if (!wit.isLabel(s) and !isInterface(s)) return invalid(r, "malformed name");
         try d.unique(r, names, s);
         return s;
     }
@@ -585,7 +586,7 @@ const Decoder = struct {
             .func => |i| {
                 const ref = try typeAt(r, &d.types, i);
                 if (ref != .func) return invalid(r, "the type is not the type of a function");
-                if (!isLabel(nm)) return invalid(r, "malformed name of a function");
+                if (!wit.isLabel(nm)) return invalid(r, "malformed name of a function");
                 try d.funcs.append(d.t, try d.hostImport(r, "", nm, ref.func));
             },
             .type => |i| try d.types.append(d.t, try typeAt(r, &d.types, i)),
@@ -625,7 +626,7 @@ const Decoder = struct {
                 if (ref != .func or ref.func != f.type) return invalid(r, "the export has another type");
             }
             if (f.src == .import) return unsupported(r, "an export of an import");
-            if (!isLabel(nm)) return invalid(r, "malformed name of a function");
+            if (!wit.isLabel(nm)) return invalid(r, "malformed name of a function");
             try d.funcs.append(d.t, f);
             try d.c.exports.append(d.a, .{ .name = nm, .func = f });
         } else {
@@ -1063,36 +1064,16 @@ fn rawExternName(r: *Reader) Error![]const u8 {
     return s;
 }
 
-/// A label: words of letters and digits with one hyphen between them. A
-/// word has letters of one case, and the first one begins with a letter.
-fn isLabel(s: []const u8) bool {
-    if (s.len == 0 or !std.ascii.isAlphabetic(s[0])) return false;
-    var it = std.mem.splitScalar(u8, s, '-');
-    while (it.next()) |w| {
-        if (w.len == 0) return false;
-        var lower = false;
-        var upper = false;
-        for (w) |ch| switch (ch) {
-            'a'...'z' => lower = true,
-            'A'...'Z' => upper = true,
-            '0'...'9' => {},
-            else => return false,
-        };
-        if (lower and upper) return false;
-    }
-    return true;
-}
-
 /// The name of an interface: `namespace:package/interface@version`.
 fn isInterface(s: []const u8) bool {
     const colon = std.mem.indexOfScalar(u8, s, ':') orelse return false;
-    if (!isLabel(s[0..colon])) return false;
+    if (!wit.isLabel(s[0..colon])) return false;
     const rest = s[colon + 1 ..];
     const slash = std.mem.indexOfScalar(u8, rest, '/') orelse return false;
-    if (!isLabel(rest[0..slash])) return false;
+    if (!wit.isLabel(rest[0..slash])) return false;
     const last = rest[slash + 1 ..];
-    const v = std.mem.indexOfScalar(u8, last, '@') orelse return isLabel(last);
-    if (!isLabel(last[0..v]) or v + 1 == last.len) return false;
+    const v = std.mem.indexOfScalar(u8, last, '@') orelse return wit.isLabel(last);
+    if (!wit.isLabel(last[0..v]) or v + 1 == last.len) return false;
     for (last[v + 1 ..]) |ch| if (!std.ascii.isAlphanumeric(ch) and ch != '.' and ch != '-' and ch != '+') return false;
     return true;
 }

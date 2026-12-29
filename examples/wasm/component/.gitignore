@@ -1,0 +1,3 @@
+# The builds of the Rust example.
+/target/
+*.wasm
