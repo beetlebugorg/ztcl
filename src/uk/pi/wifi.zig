@@ -810,6 +810,9 @@ pub fn poll() bool {
         if (getI32(wlc_get_rssi)) |v| {
             rssi = v;
             mute = 0;
+            // The chip lives. The two reads after this one can take a second
+            // each, and then no 64 polls come before the watchdog ends.
+            watchdog.tick();
         } else {
             rssi = 0;
             mute += 1;
