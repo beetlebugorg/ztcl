@@ -911,7 +911,7 @@ fn runApp(init: std.process.Init, args: []const [:0]const u8, off: u64, len: u64
         std.process.exit(70);
     };
     var in_buf: [4096]u8 = undefined;
-    var in_r: Io.File.Reader = .init(tcl.sys.stdFile(.stdin()), io, &in_buf);
+    var in_r: Io.File.Reader = .initStreaming(tcl.sys.stdFile(.stdin()), io, &in_buf);
     const words = try arena.alloc([]const u8, args.len);
     for (args, words) |w, *d| d.* = w;
     const h = nativeHost(init, words, out, &in_r.interface);
@@ -933,7 +933,7 @@ fn readPayload(io: Io, a: std.mem.Allocator, path: []const u8, off: u64, len: u6
 fn nativeHost(init: std.process.Init, args: []const []const u8, out: *Io.Writer, in: *Io.Reader) Host {
     host_io = init.io;
     native_env = init.environ_map;
-    native_err = .init(tcl.sys.stdFile(.stderr()), init.io, &native_err_buf);
+    native_err = .initStreaming(tcl.sys.stdFile(.stderr()), init.io, &native_err_buf);
     return .{
         .io = init.io,
         .gpa = init.gpa,
@@ -1347,7 +1347,7 @@ pub fn runWith(init: std.process.Init, setup: ?*const fn (*tcl.Interp) anyerror!
         var out_buf: [1 << 16]u8 = undefined;
         var out_w: Io.File.Writer = .initStreaming(tcl.sys.stdFile(.stdout()), io, &out_buf);
         var in_buf: [4096]u8 = undefined;
-        var in_r: Io.File.Reader = .init(tcl.sys.stdFile(.stdin()), io, &in_buf);
+        var in_r: Io.File.Reader = .initStreaming(tcl.sys.stdFile(.stdin()), io, &in_buf);
         const words = try arena.alloc([]const u8, args.len - first + 1);
         words[0] = p.name;
         for (args[first..], words[1..]) |w, *d| d.* = w;
@@ -1366,7 +1366,7 @@ pub fn runWith(init: std.process.Init, setup: ?*const fn (*tcl.Interp) anyerror!
         const words = try arena.alloc([]const u8, args.len - 2);
         for (args[2..], words) |w, *d| d.* = w;
         var in_buf: [4096]u8 = undefined;
-        var in_r: Io.File.Reader = .init(tcl.sys.stdFile(.stdin()), io, &in_buf);
+        var in_r: Io.File.Reader = .initStreaming(tcl.sys.stdFile(.stdin()), io, &in_buf);
         const h = nativeHost(init, words, &out_w.interface, &in_r.interface);
         var q = asker(&h, io, &err_w.interface, arena);
         q.cmd = "ztcl test";
@@ -1425,7 +1425,7 @@ pub fn runWith(init: std.process.Init, setup: ?*const fn (*tcl.Interp) anyerror!
             std.process.exit(64);
         }
         var in_buf: [1 << 16]u8 = undefined;
-        var in_r: Io.File.Reader = .init(tcl.sys.stdFile(.stdin()), io, &in_buf);
+        var in_r: Io.File.Reader = .initStreaming(tcl.sys.stdFile(.stdin()), io, &in_buf);
         var out_buf: [8192]u8 = undefined;
         var out_w: Io.File.Writer = .initStreaming(tcl.sys.stdFile(.stdout()), io, &out_buf);
         const code = try tcl.lsp.serve(init.gpa, io, &in_r.interface, &out_w.interface);
@@ -1514,7 +1514,7 @@ pub fn runWith(init: std.process.Init, setup: ?*const fn (*tcl.Interp) anyerror!
     }
 
     var in_buf: [1 << 16]u8 = undefined;
-    var in_r: Io.File.Reader = .init(tcl.sys.stdFile(.stdin()), io, &in_buf);
+    var in_r: Io.File.Reader = .initStreaming(tcl.sys.stdFile(.stdin()), io, &in_buf);
     // `ztcl --shell-shots DIR`: the pictures of the design of the shell
     // (docs/dev/shell-design.md), with no terminal.
     if (setup == null and args.len == 3 and std.mem.eql(u8, args[1], "--shell-shots")) {
