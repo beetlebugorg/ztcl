@@ -586,6 +586,29 @@ test "file normalize on Windows gives the long name of a short name, as tclsh (#
     )));
 }
 
+test "file normalize in a root on Windows gives the long name, and an open of the short name stays refused (#2612)" {
+    if (@import("builtin").os.tag != .windows or !tcl.fsroot.supported) return error.SkipZigTest;
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.channels) | @backingInt(tcl.interp.Capability.file));
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tcl.fsroot.setRoot(&it, try std.fmt.allocPrint(it.alloc(), ".zig-cache/tmp/{s}", .{tmp.sub_path}));
+    _ = try it.eval(
+        \\file mkdir LongFolderOfTheTest
+        \\close [open LongFolderOfTheTest/a.txt w]
+    );
+    // A volume with no short names, as a Dev Drive, gives the short name
+    // back as it is.
+    const n = try it.str(try it.eval("file tail [file normalize LONGFO~1]"));
+    if (!std.mem.eql(u8, n, "LongFolderOfTheTest")) return error.SkipZigTest;
+    try std.testing.expectEqualStrings("LongFolderOfTheTest/a.txt 1 0", try it.str(try it.eval(
+        \\set d [file normalize LONGFO~1/a.txt]
+        \\list [join [lrange [file split $d] end-1 end] /] [catch {open LONGFO~1/a.txt}] [catch {close [open LongFolderOfTheTest/a.txt]}]
+    )));
+}
+
 test "glob on Windows: a folder that ends in a backslash gets no slash more (filename-16.18.2)" {
     if (@import("builtin").os.tag != .windows or !tcl.fsroot.supported) return error.SkipZigTest;
     var it: tcl.Interp = undefined;
