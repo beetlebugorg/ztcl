@@ -37,7 +37,8 @@ pub fn main(init: std.process.Init) !void {
     var out_w = Io.File.stdout().writer(io, &out_buf);
     const out = &out_w.interface;
     if (std.mem.eql(u8, args[1], "--keygen")) {
-        const kp = Ed25519.KeyPair.generate(io);
+        var kp = Ed25519.KeyPair.generate(io);
+        defer std.crypto.secureZero(u8, &kp.secret_key.bytes);
         try out.print("secret key: {s}\npublic key: {s}\n", .{
             std.fmt.bytesToHex(kp.secret_key.seed(), .lower),
             std.fmt.bytesToHex(kp.public_key.toBytes(), .lower),
@@ -53,7 +54,9 @@ pub fn main(init: std.process.Init) !void {
     defer std.crypto.secureZero(u8, &seed);
     if (hex.len != 2 * seed.len) fail(1, "the key is not 64 hex digits");
     _ = std.fmt.hexToBytes(&seed, hex) catch fail(1, "the key is not 64 hex digits");
-    const kp = Ed25519.KeyPair.generateDeterministic(seed) catch fail(1, "a bad key");
+    var kp = Ed25519.KeyPair.generateDeterministic(seed) catch fail(1, "a bad key");
+    // The secret key of a pair begins with the seed.
+    defer std.crypto.secureZero(u8, &kp.secret_key.bytes);
     const cwd = Io.Dir.cwd();
     const bytes = cwd.readFileAlloc(io, args[1], a, .limited(64 << 20)) catch fail(1, "cannot read the file");
     const sig = std.fmt.bytesToHex((try kp.sign(bytes, null)).toBytes(), .lower);
