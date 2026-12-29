@@ -43,7 +43,7 @@ foreach line $lock {
     if {[lindex $w 0] ni {pkg root} || [lindex $w 1] ne $arch} continue
     lassign $w kind - name ver - - - sum
     set f $work/apk/$name-$ver.apk
-    vmg::must curl -fsSL --retry 3 -o $f $mirror/$name-$ver.apk
+    vmg::must curl -fsSL --retry 3 --retry-all-errors -o $f $mirror/$name-$ver.apk
     vmg::check $sum $f
     # An .apk is three gzip streams: the signature, the control files
     # (names that start with a dot), and the data.

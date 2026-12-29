@@ -34,7 +34,7 @@ set gkCommit fc4ec87bf88e02fd14e33632aa7cb49848e707b2
 set tar linux-$kernel.tar.xz
 # The copy on the release page of vm-image-v1 first, then kernel.org.
 if {[catch {exec curl -fsSL --retry 3 -o $out/$tar https://github.com/beetlebugorg/ztcl/releases/download/vm-image-v1/$tar 2>@stderr}]} {
-    vmg::must curl -fsSL --retry 3 -o $out/$tar https://cdn.kernel.org/pub/linux/kernel/v[lindex [split $kernel .] 0].x/$tar
+    vmg::must curl -fsSL --retry 3 --retry-all-errors -o $out/$tar https://cdn.kernel.org/pub/linux/kernel/v[lindex [split $kernel .] 0].x/$tar
 }
 vmg::check $kernelSha $out/$tar
 set work [exec mktemp -d]
@@ -43,7 +43,7 @@ exec cp $work/linux-$kernel/COPYING $out/linux-$kernel-COPYING
 exec cp $work/linux-$kernel/LICENSES/preferred/GPL-2.0 $out/linux-$kernel-GPL-2.0
 exec cp $work/linux-$kernel/LICENSES/exceptions/Linux-syscall-note $out/linux-$kernel-Linux-syscall-note
 set gk ztcl-guest-kernel-[string range $gkCommit 0 6].tar.gz
-vmg::must curl -fsSL --retry 3 -o $out/$gk https://github.com/beetlebugorg/ztcl-guest-kernel/archive/$gkCommit.tar.gz
+vmg::must curl -fsSL --retry 3 --retry-all-errors -o $out/$gk https://github.com/beetlebugorg/ztcl-guest-kernel/archive/$gkCommit.tar.gz
 # The packages of Alpine, as one archive with fixed times and owners.
 vmg::must [info nameofexecutable] $here/tools-sources.tcl $work/tools-sources
 exec tar -C $work --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -cf - tools-sources | gzip -n > $out/tools-sources.tar.gz
