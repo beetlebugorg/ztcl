@@ -83,6 +83,8 @@ jobs:
       - uses: ./.github/actions/setup-zig
         with:
           version: ${{ env.ZIG_VERSION }}
+          # It builds the code of the branches: a cache of its own (ztcl#2697).
+          cache-scope: land
       - name: Install tclsh
         run: command -v tclsh > /dev/null || { sudo apt-get update -qq; sudo apt-get install -y -qq tcl > /dev/null; }
       - name: One pass of the checks

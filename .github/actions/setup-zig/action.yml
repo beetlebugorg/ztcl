@@ -12,6 +12,11 @@ inputs:
   use-cache:
     description: Keep the Zig cache between runs
     default: "true"
+  cache-scope:
+    description: >-
+      A name for a Zig cache of its own, for a job that builds code that
+      is not on main yet, such as the check of the lander (ztcl#2697)
+    default: ""
 runs:
   using: composite
   steps:
@@ -38,13 +43,15 @@ runs:
         printf 'CPU: %.200s\n' "$(grep -m1 -E '^(model name|CPU part)' /proc/cpuinfo 2> /dev/null || printf '%s' "$id")"
     # The post step of an action in a composite action reads no input of
     # the composite action, so use-cache is a literal in each of two steps.
-    - if: inputs.use-cache == 'true'
+    # A job with a cache-scope saves no cache of mlugg/setup-zig: that
+    # cache has a key that each job of main restores.
+    - if: inputs.use-cache == 'true' && inputs.cache-scope == ''
       uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2
       with:
         version: ${{ inputs.version }}
         use-cache: true
         cache-key: ${{ steps.cpu.outputs.key }}
-    - if: inputs.use-cache != 'true'
+    - if: inputs.use-cache != 'true' || inputs.cache-scope != ''
       uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2
       with:
         version: ${{ inputs.version }}
@@ -69,12 +76,19 @@ runs:
         echo "ZIG_GLOBAL_CACHE_DIR=$GITHUB_WORKSPACE/.zig-global-cache" >> "$GITHUB_ENV"
     # With use-cache "false" no cache is restored or saved: a release
     # builds from the source alone.
+    #
+    # A job of a workflow on main saves its cache for each branch, and
+    # other jobs on main restore it. A job with a cache-scope builds code
+    # that is not on main yet, so it saves under zg-SCOPE-, a key that no
+    # job without that scope restores. It still may read the cache of main.
     - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       if: inputs.use-cache == 'true'
       with:
         path: .zig-global-cache
-        key: zg-${{ runner.os }}-${{ runner.arch }}-${{ inputs.version }}-${{ steps.cpu.outputs.key }}-${{ hashFiles('build.zig.zon') }}
-        restore-keys: zg-${{ runner.os }}-${{ runner.arch }}-${{ inputs.version }}-${{ steps.cpu.outputs.key }}-
+        key: zg-${{ inputs.cache-scope != '' && format('{0}-', inputs.cache-scope) || '' }}${{ runner.os }}-${{ runner.arch }}-${{ inputs.version }}-${{ steps.cpu.outputs.key }}-${{ hashFiles('build.zig.zon') }}
+        restore-keys: |
+          zg-${{ inputs.cache-scope != '' && format('{0}-', inputs.cache-scope) || '' }}${{ runner.os }}-${{ runner.arch }}-${{ inputs.version }}-${{ steps.cpu.outputs.key }}-
+          zg-${{ runner.os }}-${{ runner.arch }}-${{ inputs.version }}-${{ steps.cpu.outputs.key }}-
     - name: Put Zig at a fixed path
       shell: bash
       run: |
