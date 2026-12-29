@@ -68,9 +68,9 @@ ssh-keygen -Y verify -f allowed -I ztcl-vm-image -n ztcl-vm-image -s manifest.js
 
 | Key | Fingerprint | Where its private half is |
 |---|---|---|
-| runtime | Ed25519 `16324a5faddaffa1f7d857d826dbe737f439ccd3ae22ac27688cd0c5a8628f9e`, the key of `src/bundle/runtime-key.txt` of ztk | The secret `ZTK_RUNTIME_SIGNING_KEY` of ztk and of ztcl (the seed in hex). It signs counter 2 and up. |
-| current | `SHA256:UiBcvO9PN2dsGQx6x+Ua0+mvp1Y9EFJ/orEdoQ80OFE` | The secret `VM_IMAGE_SIGNING_KEY` (with `VM_IMAGE_SIGNING_PASSPHRASE`) of the GitHub environment `vm-release`. |
-| next | `SHA256:xAXpwepaYOIzgKdeDV37kkLIHXoiq1UcU6Va6MRIHVI` | Offline, with the owner of the repository. It signs nothing until a rotation. |
+| runtime | Ed25519 `16324a5faddaffa1f7d857d826dbe737f439ccd3ae22ac27688cd0c5a8628f9e`, the key of `src/bundle/runtime-key.txt` of ztk | With the owner, as for a release of ztcl. It signs counter 2 and up. |
+| current | `SHA256:UiBcvO9PN2dsGQx6x+Ua0+mvp1Y9EFJ/orEdoQ80OFE` | It signed release 1 in CI, from the secret `VM_IMAGE_SIGNING_KEY` of the GitHub environment `vm-release`. No workflow reads the secret. |
+| next | `SHA256:xAXpwepaYOIzgKdeDV37kkLIHXoiq1UcU6Va6MRIHVI` | Offline, with the owner of the repository. It signs only counter 1, so it signs no new image. |
 | test | `SHA256:0i6ppbGLTgfdCV7fHFHBcnyT2S3mnECDbJ3BMwSUJO4` | `tools/vm-guest/testkey`, in the repository. Only a test build, or a build with `-Dvm-test-key`, trusts it. |
 
 ztcl trusts each key for a range of counters (`min_counter` and `max_counter` of `vmimage.Key`): current and next sign only counter 1, the counter of `vm-image-v1`, and the runtime key signs counter 2 and up. A manifest with a counter outside the range of its key is untrusted, so a leak of the old SSH key cannot sign a new release. The owner chose one signing key for the runtimes and the images. A test of the fingerprints in `src/vmimage.zig` checks that the SSH keys in the code are these, and a test checks the ranges.
@@ -94,9 +94,18 @@ it.hosts.vm.image_keys = &.{
 
 A key with `test_only` signs only a manifest whose `name` ends in `-test`, as the test key of ztcl does. The embedder keeps its test key out of a release build. A key of an embedder still signs in the namespace `ztcl-vm-image`.
 
-## Signing in CI
+## A release of the image
 
-The workflow of the image (`.github/workflows/vm-guest.yml`) builds each architecture on a runner of its own (`build.tcl`, `pack.tcl`, `image.tcl`), then signs the manifest of both (`manifest.tcl`) with the test key, under the name `ztcl-guest-test`, on each pull request that changes the guest. On a tag `vm-image-vVERSION`, or a run by hand from `main` of the workflow `VM image release` (`vm-image-release.yml`, which calls the workflow of the guest), the job `manifest-release` in the environment `vm-release` signs the manifest under the name `ztcl-guest` with the runtime key: `tools/vm-guest/sign.zig` reads the seed from the secret `ZTK_RUNTIME_SIGNING_KEY` in its environment only, checks that its public key is the runtime key of `src/vmimage.zig`, writes the signature in hex, and never prints the seed; with no secret, or another key, it writes no file and the job fails. (Release 1 was signed with the SSH key current, through an `ssh-agent`.) The job checks the signature with ztcl itself before it uploads `manifest.json.sig`. The first run waits on the owner. For a tag, the job `publish` of `vm-image-release.yml` then checks the release with ztcl once more and makes the GitHub release `vm-image-vVERSION`, a pre-release, with the manifest, its signature, and the kernel, the agent, the root disk, and the tools disk of each architecture as assets, which `ztcl::vm image fetch -version VERSION` reads. `release-sources.tcl` adds the sources and the license texts of the parts ([vm-image-sources.md](vm-image-sources.md)). The notes give the counter, the kernel version, the SHA-256 of each file, the root hash of each disk, the signing key, and the section "Source code and licenses of the parts". The job `sources` of `vm-guest.yml` runs `release-sources.tcl` on each pull request that changes the guest, so a broken pin shows before a tag. Only this job may write to the repository (`contents: write`).
+The workflow of the image (`.github/workflows/vm-guest.yml`) builds each architecture on a runner of its own (`build.tcl`, `pack.tcl`, `image.tcl`). On each pull request that changes the guest, it signs the manifest of both (`manifest.tcl`) with the test key, under the name `ztcl-guest-test`. Its job `sources` runs `release-sources.tcl`, so a broken pin shows before a tag. No workflow has the key of a release.
+
+1. Push the tag `vm-image-vVERSION` on a commit of main, such as `vm-image-v4`. `vm-image-release.yml` calls the workflow of the guest. Its job `draft` writes the manifest `ztcl-guest`, adds the sources and the license texts of the parts ([vm-image-sources.md](vm-image-sources.md)), writes `SHA256SUMS`, and makes a draft release with no signature. Each file gets a build attestation of GitHub. The notes give the counter, the kernel version, the SHA-256 of each file, and the root hash of each disk. A run by hand does the same and makes no draft.
+2. The job `publish` waits for the approval of the environment `vm-release`, up to 30 days.
+3. The owner runs `tclsh tools/release/sign.tcl VERSION --image` on their own machine, first with `--dry`. It is the signer of the releases ([The gate](release.md#the-gate-the-signature-and-the-approval-of-the-owner)), with these checks more: the commit of the tag is on main, the manifest is of `ztcl-guest` and of VERSION, and its counter is higher than the counter of each public image. It signs `manifest.json` and `SHA256SUMS`, and checks the signed image with ztcl itself (`zig build vm-image-verify`).
+4. The owner approves the run. `tools/release/publish.tcl --image` checks the attestations, both signatures, each file, and the image, and publishes the draft as a pre-release. `ztcl::vm image fetch -version VERSION` reads it. When the owner approves before the signature is there, the job stops. Then sign, and select "Re-run failed jobs".
+
+The counter is the number of the run of `vm-image-release.yml`. A new name for that file starts the numbers at 1 again, and then the signer stops.
+
+The environment `vm-release` (Settings, Environments) needs the owner as a required reviewer. `publish.tcl` stops when it has none. Release 1 was signed with the SSH key current, and releases 2 and 3 with the runtime key, all in CI.
 
 The options of `kernel.fragment` for a root of a distribution (ext4, inotify, `udmabuf`, and `vgem`; ztcl#2341) are in the kernel of `build.tcl`. The kernel of the image, below, needs the same options before the release has them.
 
@@ -147,10 +156,9 @@ The publisher puts the files of a signed image on the GitHub release `vm-image-v
 
 ## A rotation
 
-When the current key may be known to someone else (a leak of the secret, or a compromise of a workflow or of the repository):
+The runtime key signs the image and the releases of ztk and ztcl, so a rotation is for all of them. The owner decides it.
 
-1. A ztcl release drops current from `release_keys` and trusts only next. The users update ztcl.
-2. The owner makes a new key pair for the place of next, and puts the old next key (the new current) in the secret of `vm-release`.
-3. The next ztcl release has the new current and the new next. Each image after it is signed with the new current, with a higher counter.
+1. A ztcl release gets the new key in `release_keys` of `src/vmimage.zig`, with a range of counters that begins above the last image. The range of the runtime key ends there (`max_counter`). The users update ztcl.
+2. The next image has a counter in the new range, and the owner signs it with the new key.
 
-A planned rotation, with no compromise, is the same with step 1 and step 3 in one release.
+A ztcl from before step 1 does not trust an image of the new key, and keeps the image that it has. When someone else may know the old key, the old key is also no key of a release any more: `src/cli/runtime-key.txt` changes in the same release.

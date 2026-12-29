@@ -5,7 +5,13 @@
 # and waits for the approval of the owner. It publishes the draft only
 # with this signature (tools/release/publish.tcl).
 #
-#   tclsh tools/release/sign.tcl VERSION ?--key-cmd CMD? ?--dry? ?--repo OWNER/NAME?
+#   tclsh tools/release/sign.tcl VERSION ?--image? ?--key-cmd CMD? ?--dry? ?--repo OWNER/NAME?
+#
+# With --image it signs the draft vm-image-vVERSION of the guest image, which
+# vm-image-release.yml makes: SHA256SUMS and manifest.json. The commit of the
+# tag must be on main, the manifest must be of ztcl-guest and of VERSION, and
+# its counter must be higher than that of each public image. The verifier of
+# ztcl checks the signed image too (zig build vm-image-verify).
 #
 # 1. It downloads each file of the draft release vVERSION into a temp
 #    folder. It shows the commit of the tag. A commit off main must be
@@ -64,12 +70,14 @@ proc ask {} {
 set version ""
 set keycmd ""
 set dry 0
+set image 0
 set repo beetlebugorg/ztcl
 set args $argv
 while {[llength $args]} {
     set args [lassign $args a]
     switch -- $a {
         --dry { set dry 1 }
+        --image { set image 1 }
         --key-cmd { if {![llength $args]} { set version "" ; break } ; set args [lassign $args keycmd] }
         --repo { if {![llength $args]} { set version "" ; break } ; set args [lassign $args repo] }
         default {
@@ -78,12 +86,14 @@ while {[llength $args]} {
         }
     }
 }
-if {![regexp {^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$} $version]} {
-    puts stderr "usage: tclsh tools/release/sign.tcl VERSION ?--key-cmd CMD? ?--dry? ?--repo OWNER/NAME?"
-    puts stderr "VERSION is the tag with no v, for example 1.0.0-beta.29."
+set kind [kindOf $image $version]
+if {![regexp [dict get $kind version] $version]} {
+    puts stderr "usage: tclsh tools/release/sign.tcl VERSION ?--image? ?--key-cmd CMD? ?--dry? ?--repo OWNER/NAME?"
+    puts stderr "VERSION is the tag with no v, for example 1.0.0-beta.29, or 4 with --image."
     exit 2
 }
-set tag v$version
+set tag [dict get $kind tag]
+set workflow [dict get $kind workflow]
 
 set work [string trim [exec mktemp -d [expr {[info exists ::env(TMPDIR)] ? [string trimright $::env(TMPDIR) /] : "/tmp"}]/ztcl-sign.XXXXXX]]
 set dl $work/dl
@@ -97,14 +107,14 @@ if {[string trim $draft] ne "true"} { die "the release $tag is not a draft" }
 run gh release download $tag -R $repo -D $dl --clobber
 # An earlier signature of the draft is not trusted: the run makes new ones.
 foreach f [glob -nocomplain -directory $dl *.sig] { file delete $f }
-set manifest ztcl-runtimes-$version.json
+set manifest [dict get $kind manifest]
 if {![file isfile $dl/SHA256SUMS]} { die "the draft has no SHA256SUMS" }
 if {![file isfile $dl/$manifest]} { die "the draft has no $manifest" }
 
 # Where each file comes from. SHA256SUMS and the files are both from the
 # draft, so a token that can write to the draft can change a file and
 # SHA256SUMS together, and the check of SHA256SUMS still passes. Each file
-# must have a build attestation of GitHub: made by release.yml of this
+# must have a build attestation of GitHub: made by the workflow of this
 # repository, for the tag, at the commit of the tag, on a runner of
 # GitHub. The commit must be on main. A file with no such proof stops the
 # run before the key is read.
@@ -118,6 +128,8 @@ puts "the tag $tag is the commit $commit"
 # the same tree is the same bytes in each file. A fix release made off
 # main goes to main first, and this check refuses it until then.
 if {![onMain $repo $commit]} {
+    # An image has no generated files, so its tag is on main itself.
+    if {$image} { die "the commit $commit of $tag is not on main" }
     lassign [gh api repos/$repo/git/commits/$commit --jq {.parents | map(.sha) | join(" ")}] parent extra
     if {$parent eq "" || $extra ne ""} { die "the commit $commit of $tag is not on main and has no single parent" }
     if {![onMain $repo $parent]} { die "the commit $commit of $tag is not on main, and its parent $parent is not on main" }
@@ -146,7 +158,19 @@ if {![onMain $repo $commit]} {
     }
     puts "the commit $commit is its parent $parent plus [llength $files] generated files of the bindings, byte for byte"
 }
-attested $dl $repo $tag $commit
+attested $dl $repo $tag $commit $workflow
+# A guest image replaces only one with a lower counter (src/vmstore.zig), so
+# a counter that is not the highest is a mistake: nobody would get the image.
+if {$image} {
+    set counter [imageCounter $dl/$manifest $version]
+    foreach t [split [gh api "repos/$repo/releases?per_page=100" --jq {.[] | select((.tag_name | startswith("vm-image-v")) and (.draft | not)) | .tag_name}] \n] {
+        file mkdir $work/$t
+        run gh release download $t -R $repo -p manifest.json -D $work/$t
+        set n [imageCounter $work/$t/manifest.json [string range $t [string length vm-image-v] end]]
+        if {$n >= $counter} { die "the counter $counter of $tag is not higher than the counter $n of $t" }
+    }
+    puts "the image ztcl-guest, version $version, counter $counter"
+}
 
 run zig build-exe tools/release/sign-file.zig -femit-bin=$bin/sign-file
 run zig build-exe tools/release/verify.zig -femit-bin=$bin/verify
@@ -175,6 +199,7 @@ set key ""
 
 # A key that is not the key of the release stops here.
 run $bin/verify $dl
+if {$image} { run zig build vm-image-verify -- $dl }
 
 set checked [filesOf $dl]
 
@@ -191,9 +216,9 @@ if {$dry} {
 run gh release upload $tag $dl/SHA256SUMS.sig $dl/$manifest.sig -R $repo --clobber
 if {![sameDraft $repo $tag $commit $checked "after the upload"]} { die "the draft $tag is not what was checked and signed: do not approve the run" }
 # The address of the run that waits. With no answer, the page of the workflow.
-set url https://github.com/$repo/actions/workflows/release.yml
+set url https://github.com/$repo/actions/workflows/$workflow
 catch {
-    set u [exec gh api repos/$repo/actions/workflows/release.yml/runs?event=push&head_sha=$commit --jq {.workflow_runs[0].html_url // ""}]
+    set u [exec gh api repos/$repo/actions/workflows/$workflow/runs?event=push&head_sha=$commit --jq {.workflow_runs[0].html_url // ""}]
     if {[string match https://* $u]} { set url $u }
 }
 puts "signed $tag. It is still a draft. Now approve the run: $url"

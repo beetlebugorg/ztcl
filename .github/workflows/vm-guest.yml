@@ -6,13 +6,11 @@ name: VM guest
 # dm-verity and the entry of the manifest (image.tcl), as the artifacts
 # vm-guest (arm64) and vm-guest-x86_64. On x86-64 it then runs the boot
 # test of the KVM monitor (tools/vm-guest/run-kvm.tcl), when the runner
-# has /dev/kvm. Then the manifest of both, signed:
-# - on each run, with the test key, under the name ztcl-guest-test
-#   (artifact vm-image-test);
-# - when vm-image-release.yml calls it (a tag vm-image-v*, or a run by
-#   hand from main), also with the current release key in the
-#   environment vm-release (artifact vm-image).
-# Each manifest is checked with the verifier of ztcl before the upload.
+# has /dev/kvm. Then the manifest of both, signed with the test key, under
+# the name ztcl-guest-test (artifact vm-image-test). No job has a release
+# key: vm-image-release.yml calls this workflow, makes a draft of a release
+# from its artifacts, and the owner signs that on their own machine.
+# The manifest is checked with the verifier of ztcl before the upload.
 # docs/dev/vm-image.md has the format, the keys, and the rotation.
 on:
   # A push to main that changes the guest keeps a fresh test release on
@@ -34,7 +32,6 @@ on:
       - "tools/vm-guest/manifest.tcl"
       - "tools/vm-guest/tools*"
       - "tools/vm-guest/release-sources.tcl"
-      - "tools/vm-guest/sign.zig"
       - ".github/workflows/vm-guest.yml"
   pull_request:
     paths:
@@ -53,7 +50,6 @@ on:
       - "tools/vm-guest/manifest.tcl"
       - "tools/vm-guest/tools*"
       - "tools/vm-guest/release-sources.tcl"
-      - "tools/vm-guest/sign.zig"
       - ".github/workflows/vm-guest.yml"
   # The release: vm-image-release.yml calls this workflow on a tag
   # vm-image-v* or a run by hand from main.
@@ -78,9 +74,11 @@ jobs:
       - run: tclsh tools/vm-guest/build.tcl
       # The tools disk and BusyBox, from the Alpine packages of tools.lock.
       - run: ARCH=$(uname -m | sed s/aarch64/arm64/) tclsh tools/vm-guest/tools-disk.tcl
+      # The files of a release take no Zig cache of another run.
       - uses: ./.github/actions/setup-zig
         with:
           version: "0.17.0"
+          use-cache: ${{ startsWith(github.ref, 'refs/tags/') && 'false' || 'true' }}
       # The initramfs with the agent and BusyBox, for each architecture.
       - run: TARGET=$(uname -m)-linux-musl tclsh tools/vm-guest/pack.tcl
       # The kernel of the image: Linux 7.3.6 of beetlebugorg/ztcl-guest-kernel,
@@ -168,8 +166,8 @@ jobs:
   # The manifest with the test key, for each run. It runs when a KVM test
   # of the guest job fails too: the guest job uploads its artifacts before
   # those tests, so one failure there does not hide the boot test of the
-  # release (test-kvm-image, with the tools disk). The release job below
-  # still needs each test of the guest job.
+  # release (test-kvm-image, with the tools disk). A release still needs
+  # each test of the guest job.
   manifest-test:
     needs: guest
     if: ${{ !cancelled() }}
@@ -227,53 +225,4 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: vm-image-test
-          path: rel/
-
-  # The manifest with the current release key: a tag vm-image-v*, or a
-  # run by hand from main. The owner approves the first such run.
-  manifest-release:
-    needs: guest
-    if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/vm-image-v')) || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
-    runs-on: ubuntu-24.04
-    environment: vm-release
-    # A sign takes seconds: a step that waits for a passphrase fails here.
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-      - uses: ./.github/actions/setup-zig
-        with:
-          version: "0.17.0"
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          path: in
-      - name: Install Tcl
-        run: command -v tclsh > /dev/null || sudo apt-get install -y -qq tcl > /dev/null
-      - name: Lay out the release
-        run: |
-          mkdir -p rel
-          cp in/vm-guest/Image rel/arm64-Image
-          cp in/vm-guest/root.img rel/arm64-root.img
-          cp in/vm-guest/tools.img rel/arm64-tools.img
-          cp in/vm-guest/ztcl-agent rel/arm64-ztcl-agent
-          cp in/vm-guest-x86_64/bzImage rel/x86_64-bzImage
-          cp in/vm-guest-x86_64/root.img rel/x86_64-root.img
-          cp in/vm-guest-x86_64/tools.img rel/x86_64-tools.img
-          cp in/vm-guest-x86_64/ztcl-agent rel/x86_64-ztcl-agent
-          version=${GITHUB_REF_NAME#vm-image-v}
-          [ "$GITHUB_REF_TYPE" = tag ] || version="0.0.0-${GITHUB_SHA::12}"
-          tclsh tools/vm-guest/manifest.tcl ztcl-guest "$version" "${GITHUB_RUN_NUMBER}" 0.1.0 \
-            in/vm-guest/arm64.json in/vm-guest-x86_64/x86_64.json > rel/manifest.json
-      # From release 2 the runtime key of ztk signs (src/vmimage.zig): the
-      # Ed25519 signature of the manifest in hex. sign.zig reads the seed
-      # from the environment only, checks that it is the seed of the
-      # runtime key, never prints it, and fails when the secret is absent.
-      - name: Sign with the runtime key
-        env:
-          ZTK_RUNTIME_SIGNING_KEY: ${{ secrets.ZTK_RUNTIME_SIGNING_KEY }}
-        run: zig run tools/vm-guest/sign.zig -- rel/manifest.json
-      - name: Check with the verifier of ztcl
-        run: zig build vm-image-verify -- "$PWD/rel"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: vm-image
           path: rel/

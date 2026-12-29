@@ -62,13 +62,13 @@ A release is public only after the owner signs it with the Ed25519 key and appro
 
 The environment `release` (Settings, Environments) needs the owner as a required reviewer and allows only the tags `v*`. The job `publish` reads the rules of the environment first and stops when there is no required reviewer.
 
-`tests/release-gate.sh` tests the signer, the verifier, `tools/release/sign.tcl`, `tools/release/publish.tcl`, and the step that makes the draft, with a fake `gh`.
+`tests/release-gate.sh` tests the signer, the verifier, `tools/release/sign.tcl`, `tools/release/publish.tcl`, and the step that makes the draft, with a fake `gh`. It tests the draft of a guest image too, and that no workflow names a signing key.
 
 ## Secrets
 
 `release.yml` and `npm.yml` need no secret. `HOMEBREW_TAP_TOKEN` and `SCOOP_BUCKET_TOKEN` have no use in this repository. `NPM_TOKEN` is used only when it is set: npm trusted publishing (OIDC) needs no token.
 
-The workflow of the guest image still signs with the secret `ZTK_RUNTIME_SIGNING_KEY` (`vm-guest.yml`, [The guest image](vm-image.md#signing-in-ci)). It is the key of the releases too. Without the secret, the next image release fails until the owner signs the image in another way.
+No workflow has a signing key. The guest image goes the same way as a release: a draft, the signature of the owner, and the approval ([The guest image](vm-image.md#a-release-of-the-image)). The secret `ZTK_RUNTIME_SIGNING_KEY` has no use in this repository.
 
 ## Scoop
 
