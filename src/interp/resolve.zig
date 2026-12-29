@@ -76,9 +76,11 @@ pub fn resolve(it: *Interp, c: *Cmd, argv: []const Value) Error!*Command {
     if (argv[0] == .str and !c.has_expand and c.words[0].kind != .lit and it.traces.hooks.items.len == 0) {
         const e = &it.dyn_names[(@intFromPtr(name.ptr) >> 4) % dyn_names_len];
         if (e.cmd != null and e.epoch == it.epoch and e.name.ptr == name.ptr and e.name.len == name.len and it.sameNs(e.ns)) {
-            if (comptime check_caches) it.checkSite(e.cmd.?, argv[0], "the command of a recent dynamic name");
-            try c.setDyn(it.alloc(), e.cmd.?, name, it.epoch, e.ns);
-            return e.cmd.?;
+            // `setDyn` takes memory, and a collection there empties `dyn_names`.
+            const cmd = e.cmd.?;
+            if (comptime check_caches) it.checkSite(cmd, argv[0], "the command of a recent dynamic name");
+            try c.setDyn(it.alloc(), cmd, name, it.epoch, e.ns);
+            return cmd;
         }
     }
     const command = it.findCommand(name) orelse return &it.missing;

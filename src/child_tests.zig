@@ -1769,6 +1769,33 @@ test "interp create names the path of the parent that is missing, as in Tcl" {
     for (cases) |c| try expectCase(&it, c[0], c[1]);
 }
 
+test "a collection in the call of a dynamic name and in the compile of foreach" {
+    for (1..21) |stress| {
+        var it: tcl.Interp = undefined;
+        try it.init(t.allocator);
+        defer it.deinit();
+        it.setGcStress(@intCast(stress));
+        // Each site is new, and the name is one that the site before used.
+        try expectCase(&it,
+            \\foreach i {1 2 3 4} {proc cmd$i {} {return x}}
+            \\set r {}
+            \\foreach i {1 2 3 4} {set n cmd$i; append r [$n][$n][$n][$n][$n][$n][$n][$n]}
+            \\set r
+        , "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx");
+        // The backslash gives each name memory of its own.
+        try expectCase(&it,
+            \\proc f l {
+            \\    foreach {\x61lpha \x62eta} $l {append out $alpha $beta}
+            \\    foreach {\x67amma \x64elta} $l {append out $gamma $delta}
+            \\    foreach {\x65ta \x74heta} $l {append out $eta $theta}
+            \\    foreach {\x69ota \x6bappa} $l {append out $iota $kappa}
+            \\    list $out [lsort [info locals]]
+            \\}
+            \\f {1 2 3 4}
+        , "1234123412341234 {alpha beta delta eta gamma iota kappa l out theta}");
+    }
+}
+
 test "an old copy of the command of a deleted child only gives an error" {
     var it: tcl.Interp = undefined;
     try it.init(t.allocator);
