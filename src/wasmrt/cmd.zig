@@ -36,6 +36,7 @@ const gc = @import("gc.zig");
 const shared_mem = @import("shared_mem.zig");
 const wasi = @import("wasi.zig");
 const cext = @import("cext.zig");
+const comps = @import("component_cmd.zig");
 const Owner = @import("../heap.zig").Owner;
 
 pub const modules_list = [_]mods.Module{
@@ -131,6 +132,11 @@ pub const State = struct {
     /// be in the tables of other instances, so they stay until the end.
     /// A chain needs no memory, so a delete cannot fail.
     zombies: ?*Rec = null,
+    /// The components and their instances (`component_cmd.zig`), and the
+    /// deleted instances, as `zombies`.
+    comps: std.ArrayList(?*comps.CompRec) = .empty,
+    cinsts: std.ArrayList(?*comps.InstRec) = .empty,
+    czombies: ?*comps.InstRec = null,
     /// The C packages of `ztcl::wasm package`.
     pkgs: std.ArrayList(*cext.Pkg) = .empty,
     /// The record of the call of `ztcl::wasm call` that runs, for the
@@ -174,7 +180,7 @@ fn moreUnits(ctx: ?*anyopaque) u64 {
 
 /// Holds back the units of the current part that are below the floor of
 /// `-limit`, so that the engine stops there and asks.
-fn holdBelowFloor(it: *Interp, st: *State) void {
+pub fn holdBelowFloor(it: *Interp, st: *State) void {
     const fl = st.floor orelse return;
     const allowed = (it.compute_limit + it.lim_hold) -| fl;
     if (it.compute_limit > allowed) {
@@ -259,11 +265,11 @@ const Owned = struct {
 };
 
 /// The allocator of what the store of `it` holds.
-fn storeAlloc(st: *State) std.mem.Allocator {
+pub fn storeAlloc(st: *State) std.mem.Allocator {
     return st.owned.allocator();
 }
 
-fn state(it: *Interp) Error!*State {
+pub fn state(it: *Interp) Error!*State {
     if (it.wasm_state) |p| return @ptrCast(@alignCast(p));
     const gpa = it.heap.backing;
     const s = try gpa.create(State);
@@ -289,6 +295,7 @@ pub fn closeAll(it: *Interp) void {
     for (s.pkgs.items) |p| p.deinit(gpa);
     s.pkgs.deinit(gpa);
     s.store.deinit();
+    comps.closeAll(gpa, s);
     for (s.modules.items) |r| if (r) |x| {
         x.m.deinit();
         gpa.destroy(x);
@@ -319,7 +326,7 @@ fn freeRec(gpa: std.mem.Allocator, r: *Rec) void {
     gpa.destroy(r);
 }
 
-const usage = "ztcl::wasm call|delete|exports|global|imports|info|instantiate|jit|load|memory|new|package|run ?arg ...?";
+const usage = "ztcl::wasm call|component|delete|exports|global|imports|info|instantiate|jit|load|memory|new|package|run ?arg ...?";
 
 fn eql(a: []const u8, b: []const u8) bool {
     return std.mem.eql(u8, a, b);
@@ -337,6 +344,7 @@ fn cmd(it: *Interp, argv: []const Value, _: ?*interp.Cmd) Error!Value {
     }
     if (eql(sub, "load")) return cmdLoad(it, argv);
     if (eql(sub, "new")) return cmdNew(it, argv);
+    if (eql(sub, "component")) return comps.cmdComponent(it, argv);
     if (eql(sub, "instantiate")) return cmdInstantiate(it, argv);
     if (eql(sub, "call")) return cmdCall(it, argv);
     if (eql(sub, "memory")) return cmdMemory(it, argv);
@@ -348,7 +356,7 @@ fn cmd(it: *Interp, argv: []const Value, _: ?*interp.Cmd) Error!Value {
     if (eql(sub, "delete")) return cmdDelete(it, argv);
     if (eql(sub, "package")) return cmdPackage(it, argv);
     if (eql(sub, "jit")) return cmdJit(it, argv);
-    return it.failCode("TCL LOOKUP INDEX subcommand", "unknown subcommand \"{s}\": must be call, delete, exports, global, imports, info, instantiate, jit, load, memory, new, package, or run", .{sub});
+    return it.failCode("TCL LOOKUP INDEX subcommand", "unknown subcommand \"{s}\": must be call, component, delete, exports, global, imports, info, instantiate, jit, load, memory, new, package, or run", .{sub});
 }
 
 // ---- Modules ----
@@ -597,7 +605,7 @@ fn engineError(it: *Interp, st: *State, e: anyerror, capped: bool) Error {
 /// Runs `f` with the compute limit of `-limit`. A limit below the units
 /// left caps the call: the call then stops with a catchable error, and
 /// the units of the call leave the limit of the interpreter.
-fn withLimit(comptime T: type, it: *Interp, st: *State, limit: ?u64, ctx: anytype, comptime f: anytype) Error!T {
+pub fn withLimit(comptime T: type, it: *Interp, st: *State, limit: ?u64, ctx: anytype, comptime f: anytype) Error!T {
     // Under a limit of `interp limit`, `compute_limit` is only the part of
     // the units that the limit gave out. The cap of `-limit` is then a floor
     // of the count of all units left, and the engine asks for each part.
@@ -666,7 +674,7 @@ const InstOpts = struct {
     pkg: ?*cext.Pkg = null,
 };
 
-fn lookupPair(it: *Interp, pairs: []const Value, key: []const u8) Error!?Value {
+pub fn lookupPair(it: *Interp, pairs: []const Value, key: []const u8) Error!?Value {
     var i: usize = pairs.len;
     while (i >= 2) {
         i -= 2;
@@ -743,9 +751,7 @@ fn parseInstOpts(it: *Interp, argv: []const Value, o: *InstOpts) Error!void {
         } else if (eql(k, "-command")) {
             o.command = try it.str(v);
         } else if (eql(k, "-limit")) {
-            const n = try it.int(v);
-            if (n < 0) return it.failCode("ZTCL WASM LIMIT", "the limit must be 0 or more", .{});
-            o.limit = @intCast(n);
+            o.limit = try limitOf(it, v);
         } else return it.failCode("TCL LOOKUP INDEX option", "bad option \"{s}\": must be -command, -imports, -limit, -link, or -wasi", .{k});
     }
 }
@@ -871,6 +877,7 @@ fn instantiate(it: *Interp, mr: *ModRec, o: InstOpts) Error!struct { rec: *Rec, 
 
 fn cmdInstantiate(it: *Interp, argv: []const Value) Error!Value {
     if (argv.len < 3 or argv.len % 2 != 1) return it.wrongArgs("ztcl::wasm instantiate module ?-imports dict? ?-link dict? ?-wasi dict? ?-command name? ?-limit units?");
+    if (comps.isComponent(try it.str(argv[2]))) return comps.cmdInstantiate(it, argv);
     const mr = try findModule(it, argv[2]);
     var o: InstOpts = .{};
     try parseInstOpts(it, argv[3..], &o);
@@ -888,6 +895,7 @@ fn exportFunc(it: *Interp, rec: *Rec, name: []const u8) Error!u32 {
 
 fn cmdCall(it: *Interp, argv: []const Value) Error!Value {
     if (argv.len < 4) return it.wrongArgs("ztcl::wasm call instance function ?-limit units? ?-raw? ?--? ?arg ...?");
+    if (comps.isInstance(try it.str(argv[2]))) return comps.cmdCall(it, argv);
     const rec = try findInst(it, argv[2]);
     if (rec.inst.dead) return it.failCode("ZTCL WASM HANDLE", "the instance is deleted", .{});
     const st = try state(it);
@@ -902,9 +910,7 @@ fn cmdCall(it: *Interp, argv: []const Value) Error!Value {
             i += 1;
         } else if (eql(s, "-limit")) {
             if (i + 1 >= argv.len) return it.fail("missing value for option \"-limit\"", .{});
-            const n = try it.int(argv[i + 1]);
-            if (n < 0) return it.failCode("ZTCL WASM LIMIT", "the limit must be 0 or more", .{});
-            limit = @intCast(n);
+            limit = try limitOf(it, argv[i + 1]);
             i += 2;
         } else if (eql(s, "--")) {
             i += 1;
@@ -955,9 +961,7 @@ fn cmdRun(it: *Interp, argv: []const Value) Error!Value {
         } else if (eql(k, "-imports")) {
             o.imports = argv[i + 1];
         } else if (eql(k, "-limit")) {
-            const n = try it.int(argv[i + 1]);
-            if (n < 0) return it.failCode("ZTCL WASM LIMIT", "the limit must be 0 or more", .{});
-            o.limit = @intCast(n);
+            o.limit = try limitOf(it, argv[i + 1]);
         } else return it.failCode("TCL LOOKUP INDEX option", "bad option \"{s}\": must be -args, -dirs, -env, -imports, -limit, or -stdin", .{k});
     }
     // The first argument is the name of the program.
@@ -1094,6 +1098,13 @@ fn memSubError(it: *Interp, sub: []const u8) Error {
     return it.failCode("TCL LOOKUP INDEX subcommand", "unknown subcommand \"{s}\": must be grow, read, share, size, string, or write", .{sub});
 }
 
+/// The value of an option `-limit`.
+pub fn limitOf(it: *Interp, v: Value) Error!u64 {
+    const n = try it.int(v);
+    if (n < 0) return it.failCode("ZTCL WASM LIMIT", "the limit must be 0 or more", .{});
+    return @intCast(n);
+}
+
 fn isNumber(s: []const u8) bool {
     _ = std.fmt.parseFloat(f64, s) catch return false;
     return true;
@@ -1129,6 +1140,7 @@ fn cmdGlobal(it: *Interp, argv: []const Value) Error!Value {
 fn cmdExports(it: *Interp, argv: []const Value) Error!Value {
     if (argv.len != 3) return it.wrongArgs("ztcl::wasm exports module|instance");
     const name = try it.str(argv[2]);
+    if (comps.isComponent(name) or comps.isInstance(name)) return comps.exports(it, argv[2]);
     const m = if (std.mem.startsWith(u8, name, "wasmmod")) (try findModule(it, argv[2])).m else (try findInst(it, argv[2])).inst.module;
     const a = it.alloc();
     var out: std.ArrayList(Value) = .empty;
@@ -1148,6 +1160,7 @@ fn cmdExports(it: *Interp, argv: []const Value) Error!Value {
 
 fn cmdImports(it: *Interp, argv: []const Value) Error!Value {
     if (argv.len != 3) return it.wrongArgs("ztcl::wasm imports module");
+    if (comps.isComponent(try it.str(argv[2]))) return comps.imports_(it, argv[2]);
     const m = (try findModule(it, argv[2])).m;
     const a = it.alloc();
     var out: std.ArrayList(Value) = .empty;
@@ -1168,6 +1181,7 @@ fn cmdImports(it: *Interp, argv: []const Value) Error!Value {
 
 fn cmdInfo(it: *Interp, argv: []const Value) Error!Value {
     if (argv.len != 3) return it.wrongArgs("ztcl::wasm info module");
+    if (comps.isComponent(try it.str(argv[2]))) return comps.info(it, argv[2]);
     const m = (try findModule(it, argv[2])).m;
     const a = it.alloc();
     var feats: std.ArrayList(Value) = .empty;
@@ -1200,7 +1214,9 @@ fn cmdDelete(it: *Interp, argv: []const Value) Error!Value {
     const gpa = storeAlloc(st);
     for (argv[2..]) |v| {
         const name = try it.str(v);
-        if (std.mem.startsWith(u8, name, "wasmmod")) {
+        if (comps.isComponent(name) or comps.isInstance(name)) {
+            try comps.delete(it, v);
+        } else if (std.mem.startsWith(u8, name, "wasmmod")) {
             const r = try findModule(it, v);
             const idx = std.fmt.parseInt(usize, name[7..], 10) catch unreachable;
             // The code of a module with instances stays until the end of

@@ -28,6 +28,7 @@ These files are the plans, the task lists, the reviews, and the test results of 
 | [values.md](values.md), [values-tasks/](values-tasks/README.md) | The plan of faster values, and the tasks. |
 | [wasi.md](wasi.md), [wasi-tasks/](wasi-tasks/README.md) | The plan of the WASI target, and the tasks. |
 | [wasm-compile.md](wasm-compile.md), [wasm-compile-tasks/](wasm-compile-tasks/README.md) | The plan of point procs compiled to WebAssembly, and the tasks. |
+| [wasm-component.md](wasm-component.md) | The plan and the design of components in `ztcl::wasm`: the types, the links, and the limits (#202). |
 | [wasm-aot.md](wasm-aot.md) | The design and the state of procs compiled to WebAssembly functions (`ztcl compile --wasm`). |
 | [wasm-host-tasks/](wasm-host-tasks/README.md) | The tasks of the WebAssembly host API: point procs from JavaScript, live output, and capabilities of the page (#26). |
 | [dom-tasks/](dom-tasks/README.md) | The tasks of the capability `dom`: DOM access for Tcl in the browser (#85). |

@@ -20,7 +20,7 @@ command ztcl::wasm {
 
         Load the module with `package require ztcl::wasm`. A module reaches only its linear memory and the imports that the script gives it, so the module needs no capability, except `file` for `load`, `package`, `run` of a file, and the folders of WASI. It is in the native `ztcl` programs, and `ztcl.wasm` has no `ztcl::wasm`. The engine reads core WebAssembly 2.0 and the proposals of WebAssembly 3.0, with the threads: the page of the module lists them.
 
-        A module handle is `wasmmodN` and an instance handle is `wasmN`. A subcommand has no short form. The examples of this page run in an empty root folder with the capabilities `file` and `channels`, and the setup makes the module `$m` of the function `add`, its instance `$w`, and the module `$mem` of a memory, two globals, and the function `div`.
+        A module handle is `wasmmodN` and an instance handle is `wasmN`. A component has the handle `wasmcompN`, and its instance has the handle `wasmcinstN`. A subcommand has no short form. The examples of this page run in an empty root folder with the capabilities `file` and `channels`, and the setup makes the module `$m` of the function `add`, its instance `$w`, and the module `$mem` of a memory, two globals, and the function `div`.
 
         The values: an `i32` is an integer from -2147483648 to 4294967295, an `i64` is an integer, `f32` and `f64` are floating-point numbers, an `externref` is an integer, and a `funcref` is the address of a function in the store; a null reference is an empty string. A result of `i32` or `i64` is signed.
 
@@ -35,9 +35,9 @@ command ztcl::wasm {
     example {
         list [ztcl::wasm call $w add 40 2] [ztcl::wasm exports $m]
     } {42 {add func {{i32 i32} i32}}}
-    error {ztcl::wasm bogus} {unknown subcommand "bogus": must be call, delete, exports, global, imports, info, instantiate, jit, load, memory, new, package, or run} {TCL LOOKUP INDEX subcommand}
-    error {ztcl::wasm n x} {unknown subcommand "n": must be call, delete, exports, global, imports, info, instantiate, jit, load, memory, new, package, or run} {TCL LOOKUP INDEX subcommand}
-    error {ztcl::wasm} {wrong # args: should be "ztcl::wasm call|delete|exports|global|imports|info|instantiate|jit|load|memory|new|package|run ?arg ...?"} {TCL WRONGARGS}
+    error {ztcl::wasm bogus} {unknown subcommand "bogus": must be call, component, delete, exports, global, imports, info, instantiate, jit, load, memory, new, package, or run} {TCL LOOKUP INDEX subcommand}
+    error {ztcl::wasm n x} {unknown subcommand "n": must be call, component, delete, exports, global, imports, info, instantiate, jit, load, memory, new, package, or run} {TCL LOOKUP INDEX subcommand}
+    error {ztcl::wasm} {wrong # args: should be "ztcl::wasm call|component|delete|exports|global|imports|info|instantiate|jit|load|memory|new|package|run ?arg ...?"} {TCL WRONGARGS}
 
     subcommand load {
         synopsis {ztcl::wasm load FILENAME}
@@ -83,10 +83,40 @@ command ztcl::wasm {
         error {ztcl::wasm new} {wrong # args: should be "ztcl::wasm new bytes"} {TCL WRONGARGS}
     }
 
+    subcommand component {
+        synopsis {ztcl::wasm component BYTES}
+        summary {Decodes and checks the bytes of a component, and gives a component handle.}
+        description {Decodes the byte string BYTES as a component of WebAssembly, checks it, and gives a component handle for `instantiate`, `imports`, `exports`, `info`, and `delete`. A component that is not well formed gives `ZTCL WASM MALFORMED`, and a component that does not validate gives `ZTCL WASM INVALID`, each with the offset of the byte. A component with a part that ztcl does not read, such as a resource, an async function, or a component inside a component, gives `ZTCL WASM COMPONENT UNSUPPORTED`. A component that imports an interface of WASI gives `ZTCL WASM COMPONENT WASI`, with the name of each interface.}
+        returns {A component handle.}
+        see {{ztcl::wasm instantiate} {ztcl::wasm call} {ztcl::wasm new}}
+        argument BYTES {
+            type {byte string}
+            summary {The bytes of a component.}
+        }
+        example {
+            # (import "log" (func (param "x" s32))) and (export "add" (func (param "a" s32) (param "b" s32) (result s32)))
+            set c [ztcl::wasm component [binary decode hex 0061736d0d000100070801400101787a01000a080100036c6f67010008050101000000014f0061736d01000000010b0260017f0060027f7f017f0209010168036c6f670000030201010707010361646400010a0d010b0020001000200020016a0b0011046e616d650002016d01060100036c6f670210020101036c6f67000000000101681200070b01400201617a01627a007a060901000001010361646408060100000100010b0901000361646401010000300e636f6d706f6e656e742d6e616d65010600000100016c010600110100016d01060012010101690107010100036c6f67]]
+            list [ztcl::wasm imports $c] [ztcl::wasm exports $c]
+        } {{{} log func {{x s32} {}}} {add func {{a s32 b s32} s32}}}
+        example {
+            set c [ztcl::wasm component [binary decode hex 0061736d0d000100070801400101787a01000a080100036c6f67010008050101000000014f0061736d01000000010b0260017f0060027f7f017f0209010168036c6f670000030201010707010361646400010a0d010b0020001000200020016a0b0011046e616d650002016d01060100036c6f670210020101036c6f67000000000101681200070b01400201617a01627a007a060901000001010361646408060100000100010b0901000361646401010000300e636f6d706f6e656e742d6e616d65010600000100016c010600110100016d01060012010101690107010100036c6f67]]
+            set i [ztcl::wasm instantiate $c -imports {log puts}]
+            ztcl::wasm call $i add 40 2
+        } 42 -output "40\n"
+        error {ztcl::wasm component xyz} {malformed component: the bytes do not begin as a component at byte 0} {ZTCL WASM MALFORMED}
+        error {
+            # (component (component))
+            ztcl::wasm component [binary decode hex 0061736d0d00010004080061736d0d000100]
+        } {the component has a component inside a component at byte 10, which ztcl does not read} {ZTCL WASM COMPONENT UNSUPPORTED}
+        error {ztcl::wasm component} {wrong # args: should be "ztcl::wasm component bytes"} {TCL WRONGARGS}
+    }
+
     subcommand instantiate {
         synopsis {ztcl::wasm instantiate MODULE ?-imports DICT? ?-link DICT? ?-wasi DICT? ?-command NAME? ?-limit UNITS?}
         summary {Links the imports of a module, runs its start function, and gives an instance handle.}
-        description {Makes an instance of MODULE with its own memory, tables, and globals. It links each import, runs the start function of the module, and gives the instance handle. An import with no value is an error with the code `ZTCL WASM LINK`. A module that imports from `wasi_snapshot_preview1` and exports `_initialize`, a WASI reactor, runs `_initialize` after the start function.}
+        description {Makes an instance of MODULE with its own memory, tables, and globals. It links each import, runs the start function of the module, and gives the instance handle. An import with no value is an error with the code `ZTCL WASM LINK`. A module that imports from `wasi_snapshot_preview1` and exports `_initialize`, a WASI reactor, runs `_initialize` after the start function.
+
+        MODULE can be a component handle. Only `-imports` and `-limit` are options then. The dict of `-imports` has a command prefix for each imported function, and a dict of names and command prefixes for each imported interface. An import with no value is an error that names it, before code of the component runs.}
         returns {An instance handle.}
         see {{ztcl::wasm call} {ztcl::wasm new} {ztcl::wasm delete}}
         argument MODULE {
@@ -183,7 +213,7 @@ command ztcl::wasm {
     subcommand call {
         synopsis {ztcl::wasm call INSTANCE FUNCTION ?-limit UNITS? ?-raw? ?--? ?ARG ...?}
         summary {Calls an exported function and gives its result.}
-        description {Calls the export FUNCTION of INSTANCE with the ARG values, one for each parameter. It gives the result, a list for more than one result, or an empty string for none. The options come after FUNCTION, and the first word that is not an option is the first ARG. A word of a dash and a letter that is no number, such as `-bogus`, is an unknown option and an error. A negative number, `-inf`, and `-nan` are arguments.}
+        description {Calls the export FUNCTION of INSTANCE with the ARG values, one for each parameter. It gives the result, a list for more than one result, or an empty string for none. The options come after FUNCTION, and the first word that is not an option is the first ARG. After an error in a call of a component instance, each later call of that instance is an error with the code `ZTCL WASM BROKEN`. A word of a dash and a letter that is no number, such as `-bogus`, is an unknown option and an error. A negative number, `-inf`, and `-nan` are arguments.}
         returns {The result, a list of the results, or an empty string.}
         see {{ztcl::wasm exports} {ztcl::wasm instantiate}}
         argument INSTANCE {
@@ -553,7 +583,7 @@ command ztcl::wasm {
     subcommand exports {
         synopsis {ztcl::wasm exports MODULE|INSTANCE}
         summary {Gives the name, the kind, and the type of each export.}
-        description {Gives a flat list of three items for each export: its name; its kind, `func`, `table`, `mem`, or `global`; and its type. The type of a function is the list of its parameter types and its result types, the type of a table or a memory is its minimum and its maximum, empty for no maximum, and the type of a global is its value type.}
+        description {Gives a flat list of three items for each export: its name; its kind, `func`, `table`, `mem`, or `global`; and its type. The type of a function is the list of its parameter types and its result types, the type of a table or a memory is its minimum and its maximum, empty for no maximum, and the type of a global is its value type. The type of a function of a component is a dict of the names and types of its parameters, and its result type.}
         returns {A list of name, kind, and type for each export.}
         see {{ztcl::wasm imports} {ztcl::wasm info}}
         argument MODULE|INSTANCE {
@@ -573,7 +603,7 @@ command ztcl::wasm {
     subcommand imports {
         synopsis {ztcl::wasm imports MODULE}
         summary {Gives the module, the name, the kind, and the type of each import.}
-        description {Gives a flat list of four items for each import of MODULE: the import module, the name, the kind, and the type, as `exports` gives them.}
+        description {Gives a flat list of four items for each import of MODULE: the import module, the name, the kind, and the type, as `exports` gives them. For a component, the first item is the name of the interface, or an empty string for a function that is in no interface.}
         returns {A list of module, name, kind, and type for each import.}
         see {{ztcl::wasm exports} {ztcl::wasm instantiate}}
         argument MODULE {
@@ -592,7 +622,7 @@ command ztcl::wasm {
     subcommand info {
         synopsis {ztcl::wasm info MODULE}
         summary {Gives a dict of the counts and the features of a module.}
-        description {Gives a dict with the counts `functions`, `imports`, `exports`, `memories`, `tables`, and `instructions`, and the list `features` of the features of WebAssembly 2.0 that the module uses.}
+        description {Gives a dict with the counts `functions`, `imports`, `exports`, `memories`, `tables`, and `instructions`, and the list `features` of the features of WebAssembly 2.0 that the module uses. For a component the dict has the counts `modules`, `instances`, `imports`, and `exports`.}
         returns {A dict.}
         see {{ztcl::wasm exports} {ztcl::wasm imports}}
         argument MODULE {

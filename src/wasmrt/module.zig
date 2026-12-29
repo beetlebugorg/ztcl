@@ -290,15 +290,15 @@ pub const Reader = struct {
     /// count is only a number of the file, and 14 bytes can say
     /// 100,000,000: the list is no longer than the bytes that are left.
     /// After its loop, `whole` fails when the count was too large.
-    fn list(r: *const Reader, a: Allocator, T: type, n: u32) Allocator.Error![]T {
+    pub fn list(r: *const Reader, a: Allocator, T: type, n: u32) Allocator.Error![]T {
         return a.alloc(T, @min(n, r.bytes.len - r.pos));
     }
 
-    fn whole(r: *Reader, items: anytype, n: u32) DecodeError!void {
+    pub fn whole(r: *Reader, items: anytype, n: u32) DecodeError!void {
         if (items.len != n) return r.fail("unexpected end");
     }
 
-    fn eof(r: *const Reader) bool {
+    pub fn eof(r: *const Reader) bool {
         return r.pos >= r.bytes.len;
     }
 
@@ -366,7 +366,7 @@ pub const Reader = struct {
         return @intCast(try r.unsigned(32));
     }
 
-    fn name(r: *Reader) DecodeError![]const u8 {
+    pub fn name(r: *Reader) DecodeError![]const u8 {
         const n = try r.u32_();
         const s = try r.take(n);
         if (!std.unicode.utf8ValidateSlice(s)) return r.fail("malformed UTF-8 encoding");
