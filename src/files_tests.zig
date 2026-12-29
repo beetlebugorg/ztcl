@@ -572,6 +572,20 @@ test "on Windows glob ignores case and file normalize gives the case on the disk
     }
 }
 
+test "file normalize on Windows gives the long name of a short name, as tclsh (#2612)" {
+    if (@import("builtin").os.tag != .windows or !tcl.fsroot.supported) return error.SkipZigTest;
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.file));
+    try tcl.fsroot.setHost(&it);
+    // A volume with no short names has no PROGRA~1.
+    if (!std.mem.eql(u8, try it.str(try it.eval("file isdirectory C:/PROGRA~1")), "1")) return error.SkipZigTest;
+    try std.testing.expectEqualStrings("{C:/Program Files} {C:/Program Files/no/SUCH~1}", try it.str(try it.eval(
+        \\list [file normalize C:/PROGRA~1] [file normalize {C:\progra~1\no\SUCH~1}]
+    )));
+}
+
 test "glob on Windows: a folder that ends in a backslash gets no slash more (filename-16.18.2)" {
     if (@import("builtin").os.tag != .windows or !tcl.fsroot.supported) return error.SkipZigTest;
     var it: tcl.Interp = undefined;
