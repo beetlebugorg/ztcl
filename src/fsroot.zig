@@ -630,14 +630,23 @@ pub fn diskCase(it: *Interp, rel: []const u8) Error![]const u8 {
     var out: std.ArrayList(u8) = .empty;
     try out.appendSlice(a, rel[0..start]);
     var names = std.mem.splitScalar(u8, rel[start..], '/');
+    // The place of each name in `rel`: a long name in `out` has another
+    // length than its short name.
+    var pos: usize = start;
     while (names.next()) |name| {
+        const name_at = pos;
+        pos += name.len + 1;
         const dir = if (out.items.len == start) rel[0..start] else out.items[0 .. out.items.len - 1];
         const got = if (name.len == 0) null else if (comptime on_win) try win.diskName(it, dir, name) else try macDiskName(it, dir, name);
-        // Only a change of ASCII case: the file system also matches a
-        // short name such as `PROGRA~1` to its long name.
-        const same = if (got) |g| g.len == name.len and std.ascii.eqlIgnoreCase(g, name) else false;
+        // A change of ASCII case, or on Windows the long name of a short
+        // name such as `PROGRA~1`, as tclsh gives `C:/Program Files`: a
+        // short name has a `~`, and the file system matches it to its long
+        // name. So a path that a short name names has one form, the long
+        // one, as TEMP has on a runner of GitHub (#2612).
+        const same = if (got) |g| (g.len == name.len and std.ascii.eqlIgnoreCase(g, name)) or
+            (on_win and std.mem.indexOfScalar(u8, name, '~') != null) else false;
         if (!same) {
-            try out.appendSlice(a, rel[out.items.len..]);
+            try out.appendSlice(a, rel[name_at..]);
             return out.items;
         }
         try out.appendSlice(a, got.?);
