@@ -519,6 +519,9 @@ test "a call into a child with its own heap does not count a list that only its 
             // Garbage of the child brings its count over the limit again, so
             // the next call starts with a collection.
             try garbage(c);
+            // The frame of `garbage` held the address of the block, and the
+            // frame of the next call lies where it was.
+            scrub();
             if (!@import("interplimit.zig").memOver(c)) return .{ .str = "the call starts below the limit" };
             try run(it, c, "set n 1");
             return .{ .str = "ok" };
