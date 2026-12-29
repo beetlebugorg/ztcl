@@ -60,12 +60,21 @@ proc writebin {path data} {
     close $f
 }
 
-# The bytes at URL, or an error when the server answers with a failure.
+# The bytes at URL, or an error with the address and the reason. curl itself
+# tries again after a busy server. A broken connection gets a new try here, and
+# an answer such as 404 (the status 22 of curl) gets none, as `aports` then
+# asks the next server.
 proc get {url} {
     set p [file join $::work download]
-    file delete $p
-    exec curl -sSfL --retry 3 --max-time 300 -A ztcl-tools-sources -o $p $url 2>/dev/null
-    return [readbin $p]
+    foreach pause {2000 5000 10000 0} {
+        file delete $p
+        if {![catch {exec curl -sSfL --retry 3 --max-time 300 -A ztcl-tools-sources -o $p $url 2>@1} why opts]} {return [readbin $p]}
+        set why "$url: [lindex [split $why \n] 0]"
+        if {!$pause || [lindex [dict get $opts -errorcode] 2] == 22} break
+        puts stderr "tools-sources: $why: again in [expr {$pause / 1000}] s"
+        after $pause
+    }
+    error $why
 }
 
 proc digest {alg data} {
