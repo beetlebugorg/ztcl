@@ -31,7 +31,16 @@ const std = @import("std");
 const Io = std.Io;
 const testing = std.testing;
 
-pub const std_options: std.Options = .{ .logFn = log };
+/// On Windows the tests print no stack for an error.Unexpected (ztcl#2686).
+/// A TLS test server of src/tls_package_tests.zig writes until its client
+/// has gone, and on Windows that write ends with the status LOCAL_DISCONNECT,
+/// which the standard library of Zig 0.17 maps to no error of its own. So it
+/// printed the status and a stack each time, the test passed, and the run of
+/// its shard counted as failed for the output. A test still gets the error.
+pub const std_options: std.Options = .{
+    .logFn = log,
+    .unexpected_error_tracing = builtin.os.tag != .windows and (std.Options{}).unexpected_error_tracing,
+};
 
 /// True when the allocator of the tests keeps the call stack of each
 /// allocation, which a leak or a double free prints. On macOS Zig walks a
