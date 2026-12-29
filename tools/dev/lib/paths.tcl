@@ -38,6 +38,11 @@ namespace eval dev::paths {
         bytescan    src/bytescan.zig
         crypto_x86_avx2 src/crypto/x86_avx2.zig
         crypto_arm_aes  src/crypto/arm_aes.zig
+        speech_matmul   src/speech/matmul.zig
+        speech_avx2     src/speech/cpu_avx2.zig
+        speech_avx512   src/speech/cpu_avx512.zig
+        speech_avxvnni  src/speech/cpu_avxvnni.zig
+        speech_dotprod  src/speech/cpu_dotprod.zig
     }
     # The names of @import with no path that are not files of the tree:
     # Zig itself, the options of the build, and the packages of
