@@ -35,7 +35,11 @@
 #   a branch that it lands, and keeps the ref of a branch that stays;
 # - the check job of the workflow Land (-check) lands nothing and writes
 #   a verdict for each tip; the publish job (-publish) lands a tip only
-#   with the verdict ok, drops forged lines, and skips a held tip.
+#   with the verdict ok, drops forged lines, and skips a held tip;
+# - a branch that changes the guard of the lander and of CI (.github/,
+#   tools/land.tcl, dev, dev.cmd, tools/dev.tcl, tools/dev/, zig-out/,
+#   .dev/, handoff/) does not land, with the pass of a host, with the two
+#   jobs, and with a forged verdict ok, and the reason names the file.
 #
 # Use: ztcl --allow file,channels,exec,env,clock --tclsh tests/dev/lander.tcl
 # It needs git and zig on the PATH.
@@ -832,6 +836,46 @@ window "beta29 Chase yesterday\n"
 branch land/win-bad "Add w4" [list changes/w4.md "W4.\n"]
 dev lander once t
 check "window: a line of another form leaves main open" [onMain changes/w4.md] 1
+
+# The guard of the lander and of CI lands only by hand. Each branch passes
+# each other check: a file and a changes/ entry.
+foreach b [heads] { g $wc push -q origin :refs/heads/land/$b }
+set guard {
+    guard-workflow .github/workflows/new.yml
+    guard-action .github/actions/x/action.yml
+    guard-dev dev
+    guard-dev-cmd dev.cmd
+    guard-dev-tcl tools/dev.tcl
+    guard-lander tools/dev/lander/pass.tcl
+    guard-land-tcl tools/land.tcl
+    guard-program zig-out/bin/ztcl
+    guard-state .dev/lander/x.txt
+    guard-handoff handoff/verdicts.txt
+}
+set i 0
+foreach {b path} $guard {
+    branch land/$b "Change $path" [list $path "# changed\n" changes/guard[incr i].md "Guard.\n"]
+}
+branch land/guard-near "Add a file beside the guard" [list tools/devtools.txt "near\n" changes/near.md "Near.\n"]
+passes
+foreach {b path} $guard {
+    check "guard: $b does not land" [onMain $path] 0
+    check "guard: the reason names $path" [expr {[llength [lsearch -all -glob [events SKIP] "*land/$b*`$path`*lands only by hand*"]] >= 1}] 1
+}
+check "guard: a file whose name only begins like the guard lands" [onMain tools/devtools.txt] 1
+# The two jobs of land.yml: the check job says skip, and the publish job
+# refuses also a forged verdict ok.
+set v [file join $tmp verdicts-guard.txt]
+lassign [dev lander once t -check $v] rc out
+set f [open $v]; set vt [read $f]; close $f
+check "guard, check job: a skip with the reason" [regexp {land/guard-dev [0-9a-f]{40} skip it changes `dev`\.} $vt] 1
+g $wc fetch -q origin
+set forged ""
+foreach {b path} $guard { append forged "land/$b [g $wc rev-parse origin/land/$b] ok\n" }
+wfile $v $forged
+lassign [dev lander once t -publish $v] rc out
+check "guard, publish job: a verdict ok does not land it" [lmap {b path} $guard {onMain $path}] [lrepeat [expr {[llength $guard] / 2}] 0]
+check "guard: the branches stay" [heads] [lsort [lmap {b path} $guard {set b}]]
 
 if {!$fails && ![info exists env(KEEP)]} { file delete -force $tmp }
 puts [expr {$fails ? "lander: $fails failed" : "lander: all passed"}]

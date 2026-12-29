@@ -101,7 +101,9 @@ test "ztcl::watch reports the changes of a folder" {
     }
     _ = try ev(&it, "file mkdir /src; set w [ztcl::watch add -recursive /]");
     try std.testing.expectEqualStrings("", try ev(&it, "ztcl::watch changes $w"));
-    _ = try ev(&it, "set f [open /a.tcl w]; puts $f x; close $f; set f [open /src/b.tcl w]; close $f");
+    // The new files are empty: a write after the creation is a second change,
+    // and the watcher reports it when it looks between the two (#2656).
+    _ = try ev(&it, "close [open /a.tcl w]; close [open /src/b.tcl w]");
     try std.testing.expectEqualStrings("{created /a.tcl} {created /src/b.tcl}", try settled(&it));
     _ = try ev(&it, "set f [open /a.tcl a]; puts $f y; close $f");
     try std.testing.expectEqualStrings("{modified /a.tcl}", try settled(&it));
