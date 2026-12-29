@@ -703,6 +703,77 @@ test "an alias keeps its token through a rename, a hide, and a new alias of the 
     for (cases) |c| try std.testing.expectEqualStrings(c[1], try it.str(try it.eval(c[0])));
 }
 
+test "the delete of a command with no import costs the same in a large interpreter, and an import still goes with its origin" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    it.compute_limit = 1_000_000_000;
+    // The compute units of one script: the search for imports counted one
+    // unit for each few commands of the interpreter.
+    const cost = struct {
+        fn of(x: *tcl.Interp, script: []const u8) !u64 {
+            const before = x.compute_limit;
+            _ = try x.eval(script);
+            return before - x.compute_limit;
+        }
+    }.of;
+    const delete = "proc t {} {}; rename t {}";
+    const delete_in_ns = "proc ::work::t {} {}; rename ::work::t {}";
+    _ = try it.eval("namespace eval ::work {}");
+    _ = try cost(&it, delete);
+    const small = try cost(&it, delete);
+    const small_ns = try cost(&it, delete_in_ns);
+    _ = try it.eval("for {set i 0} {$i < 20000} {incr i} {proc p$i {} {}}");
+    try std.testing.expectEqual(small, try cost(&it, delete));
+    try std.testing.expectEqual(small_ns, try cost(&it, delete_in_ns));
+    // A command with an import: the import goes with its origin, also the
+    // import of the import, and the origin of another import stays.
+    try std.testing.expectEqualStrings("1 1 1 | 0 0 0 | 7", try it.str(try it.eval(
+        \\namespace eval ::a {namespace export f g; proc f {} {return 6}; proc g {} {return 7}}
+        \\namespace eval ::b {namespace import ::a::f ::a::g; namespace export f}
+        \\namespace eval ::c {namespace import ::b::f}
+        \\set have [list [llength [info commands ::a::f]] [llength [info commands ::b::f]] [llength [info commands ::c::f]]]
+        \\rename ::a::f {}
+        \\list {*}$have | [llength [info commands ::a::f]] [llength [info commands ::b::f]] [llength [info commands ::c::f]] | [::b::g]
+    )));
+    // The delete of a command that had an import one time still works, and
+    // a command made anew under an imported name takes the imports with it.
+    try std.testing.expectEqualStrings("8 0", try it.str(try it.eval(
+        \\proc ::a::g {} {return 8}
+        \\set r [::b::g]
+        \\rename ::a::g {}
+        \\list $r [llength [info commands ::b::g]]
+    )));
+}
+
+test "a command that a trace of its rename deletes is gone under its old name too" {
+    // While the traces run, the command has both names. `site` keeps what it
+    // found for `old`, so a name left behind would run on.
+    try expectAs(.v8_6, "", &.{.{
+        \\proc old {} {return hi}
+        \\proc site {} {old}
+        \\proc tr {o n op} {rename ::nu {}; lappend ::r [catch site m] $m}
+        \\trace add command old rename tr
+        \\set r [list [site]]
+        \\rename old nu
+        \\lappend r [catch site m] $m [info commands old] [info commands nu]
+        ,
+        "hi 1 {invalid command name \"old\"} 1 {invalid command name \"old\"} {} {}",
+    }});
+}
+
+test "a proc made in the trace of a rename takes the new name, and the old name goes" {
+    try expectAs(.v8_6, "", &.{.{
+        \\proc old {} {return hi}
+        \\proc tr {o n op} {proc nu {} {return new}}
+        \\trace add command old rename tr
+        \\rename old nu
+        \\list [catch old m] $m [catch nu m] $m [info commands old]
+        ,
+        "1 {invalid command name \"old\"} 0 new {}",
+    }});
+}
+
 test "an ensemble is in the namespace index also when its command makes the index (#2696)" {
     // The index is made when the tables reach 1,024 entries. The map of
     // `string` adds more than 100 commands, so one of these counts of
