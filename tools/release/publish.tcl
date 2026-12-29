@@ -17,9 +17,10 @@
 #    attestation of release.yml for this tag at COMMIT, so the signed
 #    files of another release do not pass. SHA256SUMS.sig and
 #    ztcl-runtimes-VERSION.json.sig must be signatures of the owner, and
-#    each file must match SHA256SUMS (tools/release/verify.zig). Of an
-#    image, manifest.json is the signed manifest, and the verifier of ztcl
-#    checks the image too.
+#    each file must match SHA256SUMS (tools/release/verify.zig). Each
+#    name in SHA256SUMS must be a file of VERSION. Of an image,
+#    manifest.json is the signed manifest and names the version, and the
+#    verifier of ztcl checks the image too.
 # 4. It publishes the draft as the latest release. It compares the files
 #    of the release and the tag with what it checked, before and after.
 #    After a difference, the release is a draft again.
@@ -73,6 +74,8 @@ run zig run tools/release/verify.zig -- $dl
 if {$image} {
     imageCounter $dl/$manifest $version
     run zig build vm-image-verify -- $dl
+} else {
+    namesFit $dl $version
 }
 
 set checked [filesOf $dl]

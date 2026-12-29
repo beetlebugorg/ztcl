@@ -192,6 +192,27 @@ FAKE
     echo old > "$tmp/fake/other.sig"
     sign true --dry --key-cmd "echo $secret" && bad "another .sig file in the draft passes" || ok "another .sig file in the draft stops"
     rm "$tmp/fake"/*.sig
+    # Each runtime of src/cli/runtimes.zig and each archive of release.yml has a
+    # name that fits, so a new file is red here and not on the release day.
+    { sed -n 's/^    \.{ \.name = "\([a-z0-9_-]*\)".*/ztcl-runtime-1.0.0-\1.gz/p' src/cli/runtimes.zig
+      sed -n 's/^        target: \[\(.*\)\]$/\1/p' .github/workflows/release.yml | tr -d ' ' | tr ',' '\n' | sed 's/.*/ztcl-1.0.0-&.tar.gz/'; } > "$tmp/names"
+    cat > "$tmp/names.tcl" <<'TCL'
+source [lindex $argv 0]
+set n 0
+while {[gets stdin name] >= 0} {
+    incr n
+    if {![fitsVersion $name 1.0.0] || [fitsVersion $name 1.0.0-rc.1]} { puts "no rule for $name"; exit 1 }
+}
+if {$n < 20} { puts "only $n names found"; exit 1 }
+TCL
+    tclsh "$tmp/names.tcl" tools/release/draft.tcl < "$tmp/names" > "$tmp/out" && ok "each file of a release has a rule for its name" || bad "names: $(cat "$tmp/out")"
+    # A file of a release candidate, in SHA256SUMS and with an attestation.
+    fits() { (cd "$1" && rm -f SHA256SUMS && : > "$2" && sums | grep -v "\.sig$" > ../sums.txt && mv ../sums.txt SHA256SUMS); }
+    fits "$tmp/fake" ztcl-1.0.0-rc.1-x86_64-windows.zip
+    sign true --dry --key-cmd "echo false-key-cmd-ran" && bad "a file of another version passes" || { grep -q "names ztcl-1.0.0-rc.1-x86_64-windows.zip, which is no file of ztcl 1.0.0" "$tmp/sign.out" && ok "a file of another version stops before the key" || bad "a file of another version: $(tail -3 "$tmp/sign.out")"; }
+    rm "$tmp/fake/ztcl-1.0.0-rc.1-x86_64-windows.zip"
+    fits "$tmp/fake" ztcl-1.0.0-x86_64-windows.zip
+    sign true --dry --key-cmd "echo $secret" && ok "a file of this version passes" || bad "a file of this version: $(tail -3 "$tmp/sign.out")"
     echo x >> "$tmp/fake/ztcl-runtime-1.0.0-x86_64-linux.gz"
     sign true --dry --key-cmd "echo $secret" && bad "a changed file passes" || ok "a changed file of the draft stops"
 
@@ -217,6 +238,7 @@ FAKE
     fresh; printf '%s\n' "$other" | "$tmp/sign" "$FAKE_REL/ztcl-runtimes-1.0.0.json" > /dev/null; publish true && bad "publish: a manifest of another key passes" || stops "a manifest signed by another key" "json.sig is not a signature"
     fresh; echo x >> "$FAKE_REL/ztcl-runtime-1.0.0-x86_64-linux.gz"; publish true && bad "publish: a changed file passes" || stops "a changed file" "does not match SHA256SUMS"
     fresh; echo x > "$FAKE_REL/extra.zip"; publish true && bad "publish: an extra file passes" || stops "a file that SHA256SUMS does not name" "extra.zip is in"
+    fresh; fits "$FAKE_REL" ztcl-1.0.0-rc.1-x86_64-windows.zip; printf '%s\n' "$secret" | "$tmp/sign" "$FAKE_REL/SHA256SUMS" > /dev/null; publish true && bad "publish: a file of another version passes" || stops "a file of another version" "is no file of ztcl 1.0.0"
     fresh; publish true 1.0.1 && bad "publish: the files of another version pass" || stops "a version with no such tag" "commit of v1.0.1"
     fresh; FAKE_TAGGED=1111111111111111111111111111111111111111 publish true && bad "publish: files of another commit pass" || stops "a signed file set of another commit" "no build attestation"
     fresh; FAKE_MOVE="environments/release" publish true && bad "publish: a moved tag passes" || stops "a tag that moved" "this run is of"
