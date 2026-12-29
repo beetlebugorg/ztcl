@@ -29,8 +29,10 @@ pub const Owner = struct {
     lists: Lists = .{},
     bytes: usize = 0,
     /// The part of `bytes` that only the native stack above the first call
-    /// into the interpreter reaches (`interplimit.strayBytes`). It does not
-    /// count for the limit. Each collection sets it to 0.
+    /// into the interpreter reaches (`interplimit.strayBytes`). In a
+    /// precise build: the large strings that only a word which can be a
+    /// number names (`heap.sliceHit`). It does not count for the limit.
+    /// Each collection counts it again.
     stray: usize = 0,
     /// The bytes of the owner and of its descendants that are not spans of
     /// the heap: the memories, the tables, and the objects of the stores of
@@ -67,8 +69,14 @@ pub const Owner = struct {
         while (at) |x| : (at = x.parent) x.bytes -|= n;
     }
 
+    /// Counts `n` stray bytes in `o` and in each ancestor.
+    pub fn addStray(o: ?*Owner, n: usize) void {
+        var at = o;
+        while (at) |x| : (at = x.parent) x.stray += n;
+    }
+
     /// The bytes that count for the limit. The stray bytes come from a look
-    /// at the native stack, which can be wrong, so they hide no more than
+    /// at words that can be numbers, so they hide no more than
     /// the room between the limit and its hard cap.
     pub fn held(o: *const Owner) usize {
         return (o.bytes -| @min(o.stray, o.room())) +| o.outside;

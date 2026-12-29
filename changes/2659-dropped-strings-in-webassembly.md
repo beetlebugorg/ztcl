@@ -1,0 +1,2 @@
+<!-- area: Core -->
+- **Dropped strings no longer fill the memory limit in the WebAssembly build** (#2659): the collector read some plain numbers as addresses inside a large string that the script had dropped, and the string counted for the memory limit. Such a string no longer counts, and hash maps no longer cause this. A loop that makes and drops 16 strings of 7 MB now ends with 1 to 15 MB in the memory count in place of 8 to 36 MB.
