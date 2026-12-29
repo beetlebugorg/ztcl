@@ -497,7 +497,9 @@ test "a call into a child with its own heap does not count a list that only its 
             scrub();
             const s = child_mod.enter(it, c);
             defer child_mod.leave(it, c, s);
-            c.heap.entry = @frameAddress() + 128;
+            // The scan ends above `kept`: on Windows x86-64 it can lie more
+            // than 128 bytes above the frame address.
+            c.heap.entry = @max(@frameAddress() + 128, @intFromPtr(&kept) + @sizeOf(usize));
             defer c.heap.entry = 0;
             _ = try c.evalTop(try c.compile(text));
             std.mem.doNotOptimizeAway(&kept);
@@ -517,6 +519,9 @@ test "a call into a child with its own heap does not count a list that only its 
             // Garbage of the child brings its count over the limit again, so
             // the next call starts with a collection.
             try garbage(c);
+            // The frame of `garbage` held the address of the block, and the
+            // frame of the next call lies where it was.
+            scrub();
             if (!@import("interplimit.zig").memOver(c)) return .{ .str = "the call starts below the limit" };
             try run(it, c, "set n 1");
             return .{ .str = "ok" };

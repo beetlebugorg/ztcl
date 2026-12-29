@@ -1,6 +1,10 @@
 # Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 #
+# Whoever makes the lander load, run, or believe a file that is new to
+# it adds that file to the list of the door of the hub first
+# (server/locked.tcl there), and then to lockGlobs below.
+#
 # One pass of the fast lander on a repository (ztcl#2408):
 #
 # 1. Take the lock of the repository, fetch, and make the worktree
@@ -152,6 +156,40 @@ proc dev::lander::githubFreeze {repo} {
 # comments itself. "" is the lander of a host, which does both.
 namespace eval dev::lander {
     variable verdicts {}
+    # The guard of the lander and of CI: the files that only a land by hand
+    # may change, after a read for security. The same list as in the door
+    # of the hub (server/locked.tcl there), with its reasons: ./dev runs on
+    # zig-out/bin/ztcl when it is there, the lander keeps what it knows in
+    # .dev/, and the publish job reads the results of the checks from
+    # handoff/. A pattern of `string match` lets * match a "/" too.
+    variable lockGlobs {.github/* tools/land.tcl dev dev.cmd tools/dev.tcl tools/dev/* zig-out/* .dev/* handoff/*}
+}
+
+# The files of the guard that the range FROM..TO changes (lockGlobs), or
+# the error LAND LOCKREAD when git cannot list them. --no-renames: a file
+# of the guard that moves counts, under its old name and its new one. -z:
+# git puts a name with a letter outside of ASCII or a quote in quotes,
+# which no pattern matches; with -z each name comes as it is.
+proc dev::lander::locked {c from to} {
+    variable lockGlobs
+    if {[catch {gitOrFail $c diff -z --name-only --no-renames $from $to} out]} {
+        return -code error -errorcode {LAND LOCKREAD} "the files of the branch cannot be listed"
+    }
+    set found {}
+    foreach f [split $out \0] {
+        if {$f eq ""} continue
+        foreach g $lockGlobs {
+            if {[string match $g $f]} { lappend found $f; break }
+        }
+    }
+    return $found
+}
+
+# The reason of a skip for a branch that changes the guard, or "".
+proc dev::lander::lockWhy {c from to} {
+    if {[catch {locked $c $from $to} files]} { return $files }
+    if {![llength $files]} { return "" }
+    return "it changes [join [lmap f [lrange $files 0 9] {string cat `$f`}] {, }][expr {[llength $files] > 10 ? ", and more" : ""}]. A change of the guard of the lander (`.github/`, `tools/land.tcl`, `dev`, `dev.cmd`, `tools/dev.tcl`, `tools/dev/`, `zig-out/`, `.dev/`, `handoff/`) lands only by hand, after a read for security"
 }
 
 # The verdicts of the file PATH of a check job: a dict NAME@TIP -> {ok},
@@ -314,6 +352,10 @@ proc dev::lander::pass {repo {dry 0} {mode ""} {handoff ""}} {
             if {$why eq "" && [catch {gitOrFail $c merge-base --is-ancestor $before $tip}]} {
                 set why "`$name` is not on the newest main: bring your own commits onto it, by a rebase or a signed merge of origin/main into the branch, and push it again"
             }
+            # The guard lands only by hand. This code comes from main, so a
+            # branch cannot remove the lock, and the publish job looks
+            # again for itself: a verdict ok of the check job does not pass it.
+            if {$why eq ""} { set why [lockWhy $c $before $tip] }
             if {$why eq "" && $mode eq "publish"} {
                 # The verdict of the check job on this tip. A tip with none
                 # waits for the next pass with no comment.
@@ -492,6 +534,8 @@ proc dev::lander::publicWhy {why} {
         "adds a cache or zig-out" *
         "adds a local path *" "a line has the path of a home folder"
         "docs.yml of the branch deploys from a branch" *
+        "it changes * lands only by hand, after a read for security" *
+        "the files of the branch cannot be listed" ""
     } {
         if {[string match $p $why]} { return [expr {$text eq "*" ? $why : $text}] }
     }
