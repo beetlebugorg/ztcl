@@ -817,8 +817,13 @@ pub fn poll() bool {
             rssi = 0;
             mute += 1;
         }
-        rate = getI32(wlc_get_rate) orelse 0;
-        pm = getI32(wlc_get_pm) orelse -1;
+        const new_rate = getI32(wlc_get_rate);
+        const new_pm = getI32(wlc_get_pm);
+        // Only the signal strength is missing: the chip still lives. The
+        // board starts again when that lasts for `chip_mute_limit`.
+        if (mute > 0 and mute < chip_mute_limit and (new_rate != null or new_pm != null)) watchdog.tick();
+        rate = new_rate orelse 0;
+        pm = new_pm orelse -1;
         show_which = 1 - show_which;
         var tmp: [220]u8 = undefined;
         setStatus(std.fmt.bufPrint(&show_bufs[show_which], "{s} {s}", .{ serve_ssid, net.describe(&tmp) }) catch "bound");
