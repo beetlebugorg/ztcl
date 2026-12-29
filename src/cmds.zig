@@ -1013,6 +1013,9 @@ pub fn takeImports(it: *Interp, name: []const u8, prev: ?*interp.Command, c: *in
     try chargeEntries(it, it.commands.count());
     var iter = it.commands.iterator();
     while (iter.next()) |e| if (e.value_ptr.* == old) {
+        // The old name of a rename whose traces run is no import. The rename
+        // removes it.
+        if (old.renaming and !it.import_from.contains(e.key_ptr.*)) continue;
         e.value_ptr.* = c;
     };
 }
@@ -1233,7 +1236,10 @@ fn cmdRename(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         kv.value.renaming = outer;
         const still_old = it.commands.get(kv.key) == kv.value;
         if (still_old) _ = it.commands.remove(kv.key);
-        if (it.commands.get(new_key) != kv.value) return Value.empty;
+        if (it.commands.get(new_key) != kv.value) {
+            it.epoch += 1;
+            return Value.empty;
+        }
         if (!still_old) {
             _ = it.commands.remove(new_key);
             it.epoch += 1;

@@ -794,3 +794,19 @@ test "an ensemble is in the namespace index also when its command makes the inde
         try std.testing.expectEqualStrings("3", try evalStr(&it, script));
     }
 }
+
+test "a proc made in the trace of a rename takes the imports, and the old name goes" {
+    try expectAs(.v8_6, "", &.{.{
+        \\namespace eval A {namespace export old; proc old {} {return 5}}
+        \\namespace eval B {namespace export old; namespace import ::A::old}
+        \\namespace eval C {namespace import ::B::old}
+        \\proc tr {o n op} {proc $n {} {return 7}}
+        \\trace add command ::A::old rename tr
+        \\proc call {} {::A::old}
+        \\call
+        \\rename ::A::old ::A::nu
+        \\list [info commands ::A::*] [catch call m] $m [::A::nu] [::B::old] [::C::old]
+        ,
+        "::A::nu 1 {invalid command name \"::A::old\"} 7 7 7",
+    }});
+}
