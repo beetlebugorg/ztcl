@@ -43,6 +43,7 @@ const builtin = @import("builtin");
 const Allocator = std.mem.Allocator;
 const Alignment = std.mem.Alignment;
 const owner_mod = @import("heapowner.zig");
+const heapmap = @import("heapmap.zig");
 pub const Lists = owner_mod.Lists;
 pub const Owner = owner_mod.Owner;
 pub const unmarkedBytes = owner_mod.unmarkedBytes;
@@ -114,6 +115,10 @@ pub const kinds = 2;
 /// `Value` and `ListObj`.
 /// The numbers follow the size of an address: 8 bytes, or 4 on wasm32.
 const word_size: usize = @sizeOf(usize);
+
+/// The mark tells a sure hit of a large block of bytes from a doubtful
+/// one (`sliceHit`). Only a build with the roots of WebAssembly does this.
+const doubts = @import("gc.zig").precise;
 pub const record_size: usize = if (word_size == 8) 24 else 16;
 pub const record_tag: usize = record_size - 8;
 pub const plain_tags: u64 = 0b11;
@@ -184,6 +189,9 @@ pub const Span = struct {
     pooled: bool = false,
     /// True for the stack of a coroutine (`setCoroStack`).
     coro: bool = false,
+    /// The mark found a sure address of this large block of bytes. One
+    /// with only doubtful hits (`sliceHit`) counts as `Owner.stray`.
+    sure: bool = false,
     /// The interpreter that took the span (`Owner`), or null for the root.
     owner: ?*Owner = null,
     /// The carrier of a sub-page, or null.
@@ -1446,6 +1454,7 @@ inline fn markIn(comptime parallel: bool, m: *Marker, s: *Span, w: usize) void {
         // kept the stacks of ended coroutines (ztcl#2582).
         return;
     }
+    if (comptime doubts) if (s.large) @atomicStore(bool, &s.sure, true, .monotonic);
     const word = idx >> 6;
     const bit = @as(u64, 1) << @intCast(idx & 63);
     if (s.free[word] & bit != 0) return;
@@ -1497,7 +1506,11 @@ fn scanRange(comptime parallel: bool, m: *Marker, r: Heap.Range) void {
         scanCell(parallel, m, r.ptr, r.len);
     } else if (r.vals != .none) {
         scanValues(parallel, m, r.ptr, r.len, r.vals == .head);
-    } else scan(parallel, m, r.ptr, r.len);
+    } else {
+        const skip = if (comptime doubts) heapmap.metadataEnd(r.ptr, r.len) else 0;
+        if (skip != 0) scan(parallel, m, r.ptr, heapmap.head_len);
+        scan(parallel, m, r.ptr + skip, r.len - skip);
+    }
 }
 
 /// The scan of a variable cell (`cell_size`): the address of its value
@@ -1622,8 +1635,28 @@ fn scan(comptime parallel: bool, m: *Marker, ptr: usize, len: usize) void {
     var p = first;
     while (p + @sizeOf(usize) <= end) : (p += @sizeOf(usize)) {
         const w = @as(*const usize, @ptrFromInt(p)).*;
-        if (w -% lo < span) markHit(parallel, m, w);
+        if (w -% lo >= span) continue;
+        if (comptime doubts) {
+            const next = p + @sizeOf(usize);
+            const n = if (next + @sizeOf(usize) <= end) @as(*const usize, @ptrFromInt(next)).* else 1;
+            if (!sliceHit(parallel, m, w, n)) continue;
+        }
+        markHit(parallel, m, w);
     }
+}
+
+/// False when `w` is an address inside a large block of bytes and `n`,
+/// the word after it, is not the length of a text there. Such a hit is
+/// doubtful, and this marks the block without `sure`. On wasm32 the flags
+/// of a node or half of a 64-bit hash can be an address inside a large
+/// string that the script dropped (ztcl#2659). A slice is an address and
+/// then a length. Some fields have an address alone, so the block stays.
+fn sliceHit(comptime parallel: bool, m: *Marker, w: usize, n: usize) bool {
+    const s = (if (m.last) |l| (if (w -% l.base < l.len) l else m.h.lookup(w)) else m.h.lookup(w)) orelse return false;
+    if (!s.large or !s.noscan or w == s.base or n -% 1 < s.base + s.len - w) return true;
+    if (s.free[0] & 1 != 0) return false;
+    if (parallel) _ = @atomicRmw(u64, &s.mark[0], .Or, 1, .monotonic) else s.mark[0] |= 1;
+    return false;
 }
 
 /// Scans each range of the work list. When a range is large or the list
@@ -2027,6 +2060,8 @@ fn sweep(h: *Heap) void {
             }
             s.mark[0] = 0;
             s.owner = Heap.liveOwner(s.owner);
+            if (comptime doubts) if (s.noscan and !s.sure) Owner.addStray(s.owner, s.len);
+            s.sure = false;
             live_bytes += s.len;
             if (s.noscan) live_flat += s.len;
             items[keep] = s;

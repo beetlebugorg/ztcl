@@ -1784,6 +1784,7 @@ fn addCextStubs(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
     const opts = b.addOptions();
     opts.addOption([]const u8, "tcl_api", "8.6");
     opts.addOption(bool, "cext_stubs", true);
+    opts.addOption(bool, "gc_precise", false);
     m.addOptions("build_options", opts);
     return m;
 }
