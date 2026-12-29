@@ -38,6 +38,18 @@ const outFd = chan.outFd;
 const settle = chanwait.settle;
 const sysError = chan.sysError;
 
+/// The output of a channel with a layer, while its handler runs.
+pub const Out = struct {
+    /// The bytes that the layer writes now.
+    in_write: []const u8 = "",
+    /// A flush asked for all that is in `wbuf`, and `flushLayer` has not
+    /// taken it yet.
+    due: bool = false,
+    /// The full buffers in `wbuf`, in bytes, that a flush in the handler has
+    /// asked for already (`flushFull`).
+    asked: usize = 0,
+};
+
 /// Writes the full buffers of `c`: as in Tcl, each `-buffersize` bytes
 /// of output go out, and the rest waits for the next write or a flush.
 pub fn flushFull(it: *Interp, c: *Channel) Error!void {
@@ -49,7 +61,14 @@ pub fn flushFull(it: *Interp, c: *Channel) Error!void {
     // of the whole buffers would end it, and leave flushed bytes behind.
     if (c.stuck) return flushOut(it, c);
     if (scripted(c)) |f| if (!c.connecting and c.fail == null) {
-        try flushLayer(it, c, f, false);
+        // In a handler, a buffer goes when it gets full, and not again at each
+        // write after that: a handler that writes would call itself forever.
+        const full = len - len % bs;
+        if (c.out.in_write.len > 0) {
+            if (full <= c.out.asked) return;
+            c.out.asked = full;
+        }
+        _ = try flushLayer(it, c, f, false);
         c.stuck = c.wbuf.items.len >= bs;
         return;
     };
@@ -110,55 +129,71 @@ pub fn flushWhole(it: *Interp, c: *Channel) Error!void {
 /// go to `wbuf`, after them. A flush in the handler goes on with
 /// `in_write`, which writes the bytes of the outer call again
 /// (iortrans-5.11). After `EAGAIN` the rest waits for a write event.
-/// With `whole` false, only full buffers go.
-fn flushLayer(it: *Interp, c: *Channel, f: *Filter, whole: bool) Error!void {
+/// With `whole` false, only full buffers go. Of the bytes that a handler
+/// writes meanwhile, also only full buffers go, as in Tcl: a handler that
+/// writes in each call would make the flush run forever. The others wait for
+/// the next flush, and a flush in the handler counts as one. True when output
+/// waits for a write event.
+fn flushLayer(it: *Interp, c: *Channel, f: *Filter, whole: bool) Error!bool {
     dropWritten(c);
-    const nested = c.in_write.len > 0;
+    const nested = c.out.in_write.len > 0;
     const script = c.drv != null or if (c.xform) |x| x.zl == null else false;
     const size: usize = @intCast(@max(c.buffersize, 1));
     defer if (!nested) {
-        c.in_write = "";
+        c.out.in_write = "";
+        c.out.due = false;
     };
     // The buffer of the first bytes, for the next output.
     var first: ?std.ArrayList(u8) = null;
+    if (whole) c.out.due = true;
+    var waits = true;
     while (if (c.drv) |d| !d.waits else true) {
-        if (c.in_write.len == 0) {
+        if (c.out.in_write.len == 0) {
             const len = c.wbuf.items.len;
-            const n = if (whole) len else len - len % size;
-            if (n == 0) break;
+            const n = if (c.out.due) len else len - len % size;
+            c.out.due = false;
+            c.out.asked = 0;
+            if (n == 0) {
+                waits = false;
+                break;
+            }
             var rest: std.ArrayList(u8) = .empty;
             try rest.appendSlice(it.alloc(), c.wbuf.items[n..]);
-            c.in_write = c.wbuf.items[0..n];
+            c.out.in_write = c.wbuf.items[0..n];
             if (first == null) first = c.wbuf;
             c.wbuf = rest;
         }
-        const all = c.in_write;
+        const all = c.out.in_write;
         const data = if (script) all[0..@min(size, all.len)] else all;
         // A transform that gives no bytes does not call the driver, so the
         // count of an earlier `EAGAIN` must not stay.
         if (c.drv) |d| d.left = 0;
         f.ch = c;
         f.write(f, it, outFd(c), data) catch |e| {
-            c.in_write = "";
+            c.out.in_write = "";
             return e;
         };
         // A handler closed the channel, or took the layer away.
         if (c.filter != f) {
-            c.in_write = "";
-            return;
+            c.out.in_write = "";
+            return c.wbuf.items.len > 0;
         }
         // `Direct` moves `in_write` on for a driver with no transform.
         if (c.drv != null and c.xform == null) continue;
         const left = if (c.drv) |d| @min(d.left, data.len) else 0;
-        if (c.in_write.ptr == all.ptr and c.in_write.len == all.len) c.in_write = all[data.len - left ..];
+        if (c.out.in_write.ptr == all.ptr and c.out.in_write.len == all.len) c.out.in_write = all[data.len - left ..];
     }
-    if (nested) return;
-    if (c.in_write.len > 0) return c.wbuf.insertSlice(it.alloc(), 0, c.in_write);
+    if (nested) return waits;
+    if (c.out.in_write.len > 0) {
+        try c.wbuf.insertSlice(it.alloc(), 0, c.out.in_write);
+        return true;
+    }
     if (first) |*b| if (b.capacity > c.wbuf.capacity) {
         b.items.len = c.wbuf.items.len;
         @memcpy(b.items, c.wbuf.items);
         c.wbuf = b.*;
     };
+    return waits and c.wbuf.items.len > 0;
 }
 
 /// The place in `data`, the bytes of one write of a driver. When
@@ -170,21 +205,21 @@ pub const Direct = struct {
 
     pub fn init(c: *Channel, data: []const u8) Direct {
         if (c.drv) |d| d.left = 0;
-        return .{ .c = if (c.in_write.len > 0 and c.in_write.ptr == data.ptr) c else null, .data = data };
+        return .{ .c = if (c.out.in_write.len > 0 and c.out.in_write.ptr == data.ptr) c else null, .data = data };
     }
 
     /// The bytes to write now, or null at the end.
     pub fn rest(w: *const Direct) ?[]const u8 {
         const c = w.c orelse return if (w.data.len > 0) w.data else null;
-        const at = @intFromPtr(c.in_write.ptr) -% @intFromPtr(w.data.ptr);
-        return if (c.in_write.len == 0 or at >= w.data.len) null else w.data[at..];
+        const at = @intFromPtr(c.out.in_write.ptr) -% @intFromPtr(w.data.ptr);
+        return if (c.out.in_write.len == 0 or at >= w.data.len) null else w.data[at..];
     }
 
     /// The driver took `n` bytes.
     pub fn took(w: *Direct, n: usize) void {
         const now = w.rest() orelse return;
         const k = @min(n, now.len);
-        if (w.c) |c| c.in_write = c.in_write[k..] else w.data = w.data[k..];
+        if (w.c) |c| c.out.in_write = c.out.in_write[k..] else w.data = w.data[k..];
     }
 
     /// The driver gave `EAGAIN`.
@@ -209,7 +244,7 @@ pub fn writeWaiting(it: *Interp, c: *Channel) Error!void {
 }
 
 pub fn flushOut(it: *Interp, c: *Channel) Error!void {
-    if (c.wbuf.items.len == 0 and c.in_write.len == 0) return;
+    if (c.wbuf.items.len == 0 and c.out.in_write.len == 0) return;
     try chanwait.waitConnect(it, c);
     try settle(it, c);
     if (c.connecting) {
@@ -228,8 +263,9 @@ pub fn flushOut(it: *Interp, c: *Channel) Error!void {
     }
     if (scripted(c)) |f| {
         // Also after an error: a handler can have written more.
-        defer c.stuck = c.wbuf.items.len > 0;
-        return flushLayer(it, c, f, true);
+        errdefer c.stuck = c.wbuf.items.len > 0;
+        c.stuck = try flushLayer(it, c, f, true);
+        return;
     }
     while (c.wpos < c.wbuf.items.len) {
         switch (try send(it, c)) {

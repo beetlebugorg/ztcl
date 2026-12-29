@@ -148,8 +148,8 @@ pub const Channel = struct {
     /// A flush could not write all. The event loop goes on with it. Output
     /// that is only in the buffer, with no flush, stays there, as in Tcl.
     stuck: bool = false,
-    /// The bytes that a layer writes now, while its handler runs.
-    in_write: []const u8 = "",
+    /// The output that a layer writes now, while its handler runs.
+    out: @import("chanout.zig").Out = .{},
     at_eof: bool = false,
     /// `gets` in the mode auto ended a line at a CR that was the last
     /// byte of the buffer: an LF that comes next is part of that line
