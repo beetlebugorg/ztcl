@@ -112,6 +112,14 @@ const invalid = [_]Case{
     .{ .hex = "0061736d0d000100070501400001000a08010003615f620100", .want = "malformed name" },
     // (component (type (record)))
     .{ .hex = "0061736d0d0001000703017200", .want = "a record with no fields" },
+    // (component (type (flags)))
+    .{ .hex = "0061736d0d0001000703016e00", .want = "a type with no names" },
+    // (component (type (enum)))
+    .{ .hex = "0061736d0d0001000703016d00", .want = "a type with no names" },
+    // (component (type (variant)))
+    .{ .hex = "0061736d0d0001000703017100", .want = "a variant with no cases" },
+    // (component (type (tuple)))
+    .{ .hex = "0061736d0d0001000703016f00", .want = "a tuple with no values" },
 };
 
 const setup = "package require ztcl::wasm\n" ++
