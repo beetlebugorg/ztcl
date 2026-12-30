@@ -1434,6 +1434,9 @@ pub fn runWith(init: std.process.Init, setup: ?*const fn (*tcl.Interp) anyerror!
     // `ztcl vet` checks files and runs none of them (vetcmd.zig).
     if (setup == null and args.len > 1 and std.mem.eql(u8, args[1], "vet"))
         std.process.exit(try tcl.vetcmd.start(io, init.gpa, arena, args[2..]));
+    // `ztcl fmt` writes files in one format (fmtcmd.zig).
+    if (setup == null and args.len > 1 and std.mem.eql(u8, args[1], "fmt"))
+        std.process.exit(try tcl.fmtcmd.start(io, init.gpa, args[2..]));
     // `ztcl doc NAME` prints the page of a command or of a module, and
     // `ztcl doc -all` lists the names (doccmd.zig).
     if (setup == null and args.len > 1 and std.mem.eql(u8, args[1], "doc")) {

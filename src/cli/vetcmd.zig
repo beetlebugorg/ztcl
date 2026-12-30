@@ -52,12 +52,12 @@ pub const usage =
     \\
 ;
 
-const max_file = 16 << 20;
-const max_files = 20000;
+pub const max_file = 16 << 20;
+pub const max_files = 20000;
 
 /// Text of a file for a terminal. A control character is `\x1b`, so that the
 /// file of a stranger cannot color the terminal or write a line of its own.
-const Plain = struct {
+pub const Plain = struct {
     s: []const u8,
 
     pub fn format(p: Plain, w: *Io.Writer) Io.Writer.Error!void {
@@ -117,25 +117,30 @@ const Reader = struct {
         try r.v.add(shown, src);
     }
 
-    fn folder(r: *Reader, path: []const u8, depth: u32) !void {
-        var dir = Io.Dir.cwd().openDir(r.io, path, .{ .iterate = true }) catch |e| return r.fail(path, e);
-        defer dir.close(r.io);
-        var names: std.ArrayList(struct { name: []const u8, dir: bool }) = .empty;
-        var it = dir.iterate();
-        while (it.next(r.io) catch |e| return r.fail(path, e)) |ent| {
-            const is_dir = ent.kind == .directory;
-            if (!is_dir and ent.kind != .file) continue;
-            if (ent.name[0] == '.' or (is_dir and skipped(ent.name))) continue;
-            if (!is_dir and !isTcl(ent.name)) continue;
-            try names.append(r.a, .{ .name = try r.a.dupe(u8, ent.name), .dir = is_dir });
-        }
-        for (names.items) |n| {
-            if (r.v.files.items.len >= max_files) return;
-            const p = if (std.mem.eql(u8, path, ".")) n.name else try std.fs.path.join(r.a, &.{ path, n.name });
-            if (!n.dir) try r.file(p) else if (depth < 64) try r.folder(p, depth + 1);
-        }
+    fn full(r: *Reader) bool {
+        return r.v.files.items.len >= max_files;
     }
 };
+
+/// Gives each Tcl file below the folder `path` to `r.file`. `ztcl fmt` uses it too.
+pub fn folder(r: anytype, path: []const u8, depth: u32) !void {
+    var dir = Io.Dir.cwd().openDir(r.io, path, .{ .iterate = true }) catch |e| return r.fail(path, e);
+    defer dir.close(r.io);
+    var names: std.ArrayList(struct { name: []const u8, dir: bool }) = .empty;
+    var it = dir.iterate();
+    while (it.next(r.io) catch |e| return r.fail(path, e)) |ent| {
+        const is_dir = ent.kind == .directory;
+        if (!is_dir and ent.kind != .file) continue;
+        if (ent.name[0] == '.' or (is_dir and skipped(ent.name))) continue;
+        if (!is_dir and !isTcl(ent.name)) continue;
+        try names.append(r.a, .{ .name = try r.a.dupe(u8, ent.name), .dir = is_dir });
+    }
+    for (names.items) |n| {
+        if (r.full()) return;
+        const p = if (std.mem.eql(u8, path, ".")) n.name else try std.fs.path.join(r.a, &.{ path, n.name });
+        if (!n.dir) try r.file(p) else if (depth < 64) try folder(r, p, depth + 1);
+    }
+}
 
 fn skipped(name: []const u8) bool {
     return std.mem.eql(u8, name, "node_modules") or std.mem.eql(u8, name, "zig-out") or std.mem.eql(u8, name, "zig-pkg");
@@ -262,7 +267,7 @@ pub fn run(io: Io, gpa: Allocator, a: Allocator, args: []const [:0]const u8, out
 
     var r: Reader = .{ .io = io, .a = a, .err = err, .v = &v };
     if (words.len == 0) {
-        try r.folder(".", 0);
+        try folder(&r, ".", 0);
         // A large folder takes a while.
         try err.print("ztcl vet: the folder ., {d} file{s}\n", .{ v.files.items.len, if (v.files.items.len == 1) "" else "s" });
         try err.flush();
@@ -272,7 +277,7 @@ pub fn run(io: Io, gpa: Allocator, a: Allocator, args: []const [:0]const u8, out
             try r.fail(w, e);
             continue;
         };
-        if (st.kind == .directory) try r.folder(w, 0) else try r.file(w);
+        if (st.kind == .directory) try folder(&r, w, 0) else try r.file(w);
     }
     try v.run();
     // The parser of the interpreter finds each open delimiter.

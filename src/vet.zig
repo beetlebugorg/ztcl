@@ -54,7 +54,7 @@ const File = struct { path: []const u8, src: []const u8 };
 /// `same` is false when the name has more than one meaning.
 const Arity = struct { least: usize, most: ?usize, file: usize, same: bool = true };
 
-const Word = struct {
+pub const Word = struct {
     /// The whole word, with its delimiters and a leading `{*}`.
     s: usize,
     e: usize,
@@ -69,7 +69,7 @@ const Word = struct {
 
 // ---- The scanner ----
 
-fn isBlank(c: u8) bool {
+pub fn isBlank(c: u8) bool {
     return c == ' ' or c == '\t' or c == '\r' or c == 0x0b or c == 0x0c;
 }
 
@@ -79,18 +79,18 @@ fn isName(c: u8) bool {
 
 /// Splits `src` into commands and words by the rules of Tcl. A function
 /// gives null when a delimiter has no end.
-const Scan = struct {
+pub const Scan = struct {
     src: []const u8,
 
     /// The offset after a backslash-newline and its blanks, or null.
-    fn contAt(s: Scan, i: usize, hi: usize) ?usize {
+    pub fn contAt(s: Scan, i: usize, hi: usize) ?usize {
         if (s.src[i] != '\\') return null;
         var j = i + 1;
         if (j < hi and s.src[j] == '\r') j += 1;
         return if (j < hi and s.src[j] == '\n') j + 1 else null;
     }
 
-    fn braced(s: Scan, from: usize, hi: usize) ?usize {
+    pub fn braced(s: Scan, from: usize, hi: usize) ?usize {
         var depth: usize = 0;
         var i = from;
         while (i < hi) : (i += 1) switch (s.src[i]) {
@@ -141,7 +141,7 @@ const Scan = struct {
     }
 
     /// The offset after the `]` of the `[` at `from`.
-    fn bracket(s: Scan, from: usize, hi: usize, depth: u32) ?usize {
+    pub fn bracket(s: Scan, from: usize, hi: usize, depth: u32) ?usize {
         if (depth > max_depth) return null;
         var i = from + 1;
         while (true) {
@@ -159,7 +159,7 @@ const Scan = struct {
         }
     }
 
-    fn skipBlanks(s: Scan, from: usize, hi: usize) usize {
+    pub fn skipBlanks(s: Scan, from: usize, hi: usize) usize {
         var i = from;
         while (i < hi) {
             if (isBlank(s.src[i])) i += 1 else i = s.contAt(i, hi) orelse break;
@@ -183,7 +183,7 @@ const Scan = struct {
         return @min(i, hi);
     }
 
-    fn word(s: Scan, from: usize, hi: usize, in_bracket: bool, depth: u32) ?Word {
+    pub fn word(s: Scan, from: usize, hi: usize, in_bracket: bool, depth: u32) ?Word {
         const src = s.src;
         var i = from;
         var expand = false;
@@ -240,7 +240,7 @@ fn tail(name: []const u8) []const u8 {
     return if (std.mem.lastIndexOf(u8, name, "::")) |k| name[k + 2 ..] else name;
 }
 
-fn oneOf(w: []const u8, list: []const []const u8) bool {
+pub fn oneOf(w: []const u8, list: []const []const u8) bool {
     for (list) |x| if (eql(u8, w, x)) return true;
     return false;
 }

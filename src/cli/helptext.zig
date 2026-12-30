@@ -34,6 +34,7 @@ pub fn helpText(args: []const [:0]const u8) ?[]const u8 {
         .{ "debug", tcl.debug.help },
         .{ "lsp", tcl.lsp.usage },
         .{ "vet", tcl.vetcmd.usage },
+        .{ "fmt", tcl.fmtcmd.usage },
     };
     for (subs) |s| if (std.mem.eql(u8, args[1], s[0])) return s[1];
     return null;

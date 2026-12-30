@@ -89,10 +89,10 @@ The first word after `ztcl` is a file or a subcommand. These forms work today:
 - `ztcl bug` opens the page of a new issue in the browser, with the output of `ztcl env` in its text. `ztcl bug --print` prints the text and the address and opens no page. The text has no file and no variable of the environment.
 - `ztcl doc NAME` prints the synopsis, the subcommands, and the options of a command from a table in the program, so it works with no network. `ztcl doc -all` lists each command. The full page of a command, with its description and its examples, is on the site.
 
-The Go toolchain made a set of subcommands familiar: `test`, `fmt`, `vet`, `doc`, `bench`, `version`, `env`, `upgrade`, and `bug`. ztcl has `test`, `vet`, `doc`, `bench`, `version`, `env`, and `bug`. It does not have `fmt` or `upgrade` yet.{^subcommands} The rest of this part of the book describes each one at the place where it fits, with a note like this one:
+The Go toolchain made a set of subcommands familiar: `test`, `fmt`, `vet`, `doc`, `bench`, `version`, `env`, `upgrade`, and `bug`. ztcl has `test`, `fmt`, `vet`, `doc`, `bench`, `version`, `env`, and `bug`. It does not have `upgrade` yet.{^subcommands} The rest of this part of the book describes each one at the place where it fits, with a note like this one:
 
 > [!MISSING]
-> `ztcl fmt` (issue #566) and `ztcl upgrade` (#570). Each issue has the design of the command. The chapter and the command go in together.
+> `ztcl upgrade` (issue #570). The issue has the design of the command. The chapter and the command go in together.
 
 ## Set limits on the command line {#sec:limits}
 
@@ -198,6 +198,46 @@ $ ztcl env -json
 
 > [!HINT]
 > Give the output of `ztcl env` in a bug report.
+
+## Write code in one format {#sec:fmt}
+
+`ztcl fmt` writes Tcl source in one format, as `gofmt` does for Go, so nobody has to talk about blanks in a review.{^fmt} It has no options for the style: four spaces for each level, one space between words, and at most one empty line in a row. The file `ragged.tcl` needs some help:
+
+```tcl
+proc  total {prices} {
+  set sum 0
+  foreach p   $prices {
+      incr sum $p }
+  return $sum
+}
+puts [total {3  4 5}]
+```
+
+With `-d` the command prints what would change, and writes nothing:
+
+```sh run
+$ ztcl fmt -d ragged.tcl
+--- ragged.tcl
++++ ragged.tcl
+@@ -1,7 +1,8 @@
+-proc  total {prices} {
+-  set sum 0
+-  foreach p   $prices {
+-      incr sum $p }
+-  return $sum
++proc total {prices} {
++    set sum 0
++    foreach p $prices {
++        incr sum $p
++    }
++    return $sum
+ }
+ puts [total {3  4 5}]
+```
+
+The list `{3  4 5}` keeps its two blanks. Blanks in a text or in data can matter, so the command leaves them alone. It changes a block in braces only when it knows that the command takes a script there, as `proc` and `foreach` do. Before it writes a file, it compares the words of the old and of the new text, and a difference stops it.
+
+`ztcl fmt FILE` writes the file, and `ztcl fmt .` each `*.tcl`, `*.tm`, and `*.test` file below the current folder. `-l` prints only the names of the files that would change. Its status is then 1, so a line in your CI is enough. `ztcl fmt -` reads the standard input, for an editor.
 
 ## Find mistakes before a run {#sec:vet}
 
