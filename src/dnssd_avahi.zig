@@ -38,6 +38,16 @@ const connect_ms = 5000;
 pub const resolve_ms = 10_000;
 /// The most browses and resolves at once.
 const max_ops = 32;
+/// The stack of the thread of an op, which keeps a whole `Interp`. glibc
+/// puts the static TLS of the program on the stack of each thread, and
+/// the program that uses ztcl decides its size (ztcl#2700). Measured on
+/// x86_64 Linux: a Debug build of Lookout has 960 KB of TLS, ztcl-unit
+/// Debug 363 KB, a release of Lookout 280 KB. From `run` to the first
+/// `scrubStack` of `init` the thread uses 25 KB, and `scrubStack` writes
+/// 64 KB more. With the 1 MB of before, Lookout in Debug kept 64 KB, and
+/// crashed in `init`. Linux counts only the pages that a thread uses, so
+/// 16 MB costs no memory, as in edge/serve.zig.
+const stack_size: usize = 16 << 20;
 
 const dest = "org.freedesktop.Avahi";
 const server = "org.freedesktop.Avahi.Server";
@@ -66,6 +76,10 @@ const Op = struct {
         var it: interp.Interp = undefined;
         it.init(std.heap.page_allocator) catch return op.q.failed(op.handle, "out of memory");
         defer it.deinit();
+        // The limit of the interpreter fits this thread, so a deep script
+        // after `init` gives an error of Tcl in place of a crash. `init`
+        // runs before it, so only the size of the stack covers `init`.
+        it.max_native = stack_size / 2;
         var why: []const u8 = "";
         op.serve(&it, &why) catch |e| {
             if (op.stop.load(.acquire)) return;
@@ -227,7 +241,7 @@ fn start(q: *services.Queue, handle: u32, browse: bool, name: []const u8, kind: 
         std.heap.page_allocator.destroy(op);
         return false;
     }
-    op.thread = std.Thread.spawn(.{ .stack_size = 1 << 20 }, Op.run, .{op}) catch {
+    op.thread = std.Thread.spawn(.{ .stack_size = stack_size }, Op.run, .{op}) catch {
         _ = takeOp(handle);
         std.heap.page_allocator.destroy(op);
         return false;

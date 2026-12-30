@@ -1,0 +1,2 @@
+<!-- area: Platforms -->
+- **`ztcl::device services` on Linux no longer crashes a program with a large thread-local storage** (#2700). The thread of a browse or a resolve had a stack of 1 MB, and glibc puts the thread-local storage of the program on it. A Debug build of an app with ztk kept 64 KB of it, and crashed at the start of the search. The thread now has 16 MB, which costs memory only for the pages that it uses.
