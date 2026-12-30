@@ -41,11 +41,11 @@ const max_ops = 32;
 /// The stack of the thread of an op, which keeps a whole `Interp`. glibc
 /// puts the static TLS of the program on the stack of each thread, and
 /// the program that uses ztcl decides its size (ztcl#2700). Measured on
-/// x86_64 Linux: a Debug build of Lookout has 960 KB of TLS, ztcl-unit
-/// Debug 363 KB, a release of Lookout 280 KB. From `run` to the first
-/// `scrubStack` of `init` the thread uses 25 KB, and `scrubStack` writes
-/// 64 KB more. With the 1 MB of before, Lookout in Debug kept 64 KB, and
-/// crashed in `init`. Linux counts only the pages that a thread uses, so
+/// x86_64 Linux: an incremental Debug build of Lookout has 960 KB of TLS,
+/// a plain Debug build 563 KB, ztcl-unit Debug 363 KB, a release of
+/// Lookout 280 KB. From `run` to the first `scrubStack` of `init` the
+/// thread uses 25 KB, and `scrubStack` writes 64 KB more. With the 1 MB
+/// of before, the incremental build kept 64 KB, and crashed in `init`. Linux counts only the pages that a thread uses, so
 /// 16 MB costs no memory, as in edge/serve.zig.
 const stack_size: usize = 16 << 20;
 
