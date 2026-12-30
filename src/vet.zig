@@ -602,9 +602,12 @@ pub const Vet = struct {
             if (p.len == 0) return v.opaqueHere(ws[0].s, "package require takes its name from a variable", .{});
             if (!try v.hasPackage(p)) try v.opaqueHere(ws[0].s, "ztcl does not know the commands of the package {s}", .{p});
         }
-        // `Class create name` and `Class new`: the name is a command.
-        if (n >= 3 and eql(u8, v.lit(ws, 1), "create")) {
-            try v.defMade(ws[2]);
+        // `Class create name`: the name is a command. `dict create` takes a
+        // key there, `chan create` a mode, and `font create` a font. The
+        // name of an image comes after its type.
+        if (n >= 3 and eql(u8, v.lit(ws, 1), "create") and !oneOf(cmd, &.{ "dict", "chan", "font" })) {
+            const k: usize = if (eql(u8, cmd, "image")) 3 else 2;
+            if (k < n) try v.defMade(ws[k]);
         }
     }
 
@@ -806,7 +809,10 @@ pub const Vet = struct {
                 }
             }
         } else if (eql(u8, cmd, "dict") and n == 5 and oneOf(v.lit(ws, 1), &.{ "for", "map" })) {
-            try v.body(ws[4], plain_at);
+            // The last result of the body is the new value of `dict map`.
+            var in = plain_at;
+            in.result = eql(u8, v.lit(ws, 1), "map");
+            try v.body(ws[4], in);
         } else if (eql(u8, cmd, "switch")) {
             var i: usize = 1;
             while (i < n) {

@@ -111,6 +111,20 @@ test "vet: the finds of the review" {
     try expectAt("", &.{"a.tcl"}, &.{"puts 1\n\x1anosuch {"});
 }
 
+test "vet: a dictionary defines no command, and dict map uses the result of its body" {
+    const code = "putz hi\nstring length x y";
+    const both = "code.tcl:1 command\ncode.tcl:2 args\n";
+    const names = &.{ "data.tcl", "code.tcl" };
+    try expectAt(both, names, &.{ "set o [dict create string 1]", code });
+    try expectAt(both, names, &.{ "chan create string h", code });
+    try expectAt(both, names, &.{ "proc image {args} {}; image create string", code });
+    // A class still makes a command, and so does the name of an image.
+    try expectAt("code.tcl:2 args\n", names, &.{ "oo::class create putz {}", code });
+    try expectAt("code.tcl:2 args\n", names, &.{ "proc image {args} {}; image create photo putz", code });
+    try expect("", &.{"proc f {} {dict map {k v} {a 21} {set t $v}}"});
+    try expect("f0.tcl:1 unused\n", &.{"proc f {} {dict for {k v} {a 21} {set t $v}}"});
+}
+
 test "vet: broken and deep text gives no crash" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
