@@ -260,25 +260,24 @@ const Read = struct {
     /// True when the blanks at the start of each line of an expression
     /// are between its words, and not in a text.
     fn loose(r: Read, lo: usize, hi: usize) bool {
-        var quote = false;
-        var depth: usize = 0;
+        const src = r.s.src;
         var i = lo;
-        while (i < hi) : (i += 1) switch (r.s.src[i]) {
-            '\\' => i += if (r.s.contAt(i, hi) != null and (quote or depth > 0)) return false else 1,
-            '"' => if (depth == 0) {
-                quote = !quote;
-            },
-            '{' => if (!quote) {
-                depth += 1;
-            },
-            '}' => if (!quote) {
-                if (depth == 0) return false;
-                depth -= 1;
-            },
-            '\n' => if (quote or depth > 0) return false,
-            else => {},
-        };
-        return !quote and depth == 0;
+        while (i < hi) {
+            const e = switch (src[i]) {
+                '\\' => r.s.contAt(i, hi) orelse i + 2,
+                '"' => r.s.quoted(i, hi, 0),
+                '{' => r.s.braced(i, hi),
+                '[' => r.s.bracket(i, hi, 0),
+                '$' => r.s.dollar(i, hi, 0),
+                '}' => null,
+                else => i + 1,
+            } orelse return false;
+            if (e > hi) return false;
+            // Each of these is one value, and a blank in it can matter.
+            if (oneOf(src[i .. i + 1], &.{ "\"", "{", "[", "$" }) and std.mem.indexOfScalar(u8, src[i..e], '\n') != null) return false;
+            i = e;
+        }
+        return true;
     }
 };
 
@@ -696,6 +695,50 @@ const Proof = struct {
         try p.put(src[x.s..x.e]);
     }
 
+    /// Writes an expression without the blanks at the ends of its lines. It
+    /// finds the values with a stack of what is open, and not with the
+    /// scanner of the format: so the two cannot make the same mistake.
+    fn expression(p: *Proof, t: []const u8) Error!void {
+        var open: std.ArrayList(u8) = .empty;
+        var i: usize = 0;
+        while (i < t.len) {
+            const top = open.getLastOrNull() orelse 0;
+            const c = t[i];
+            if (top == 0 and c == '\n') {
+                while (p.out.items.len > 0 and p.out.items[p.out.items.len - 1] == '\r') p.out.items.len -= 1;
+                try p.put("\n");
+                i += 1;
+                while (i < t.len and isBlank(t[i])) i += 1;
+                continue;
+            }
+            var n: usize = 1;
+            if (c == '\\' and i + 1 < t.len) {
+                // The new line after a backslash is an end of a line, too.
+                if (top != 0 or (t[i + 1] != '\n' and t[i + 1] != '\r')) n = 2;
+            } else if (c == top) {
+                open.items.len -= 1;
+            } else if (c == '{' and top != '"' and top != ')') {
+                try open.append(p.r.a, '}');
+            } else if (top != '}') {
+                if (c == '[') try open.append(p.r.a, ']');
+                if (c == '"' and top != ')') try open.append(p.r.a, '"');
+                if (c == '$') {
+                    if (std.mem.startsWith(u8, t[i..], "${")) {
+                        n = (std.mem.indexOfScalar(u8, t[i..], '}') orelse t.len - i - 1) + 1;
+                    } else {
+                        while (i + n < t.len and (std.ascii.isAlphanumeric(t[i + n]) or t[i + n] == '_' or t[i + n] == ':')) n += 1;
+                        if (i + n < t.len and t[i + n] == '(') {
+                            n += 1;
+                            try open.append(p.r.a, ')');
+                        }
+                    }
+                }
+            }
+            try p.put(t[i .. i + n]);
+            i += n;
+        }
+    }
+
     fn known(p: *Proof, x: Word, mark: Mark, level: u32) Error!bool {
         const src = p.r.s.src;
         if (p.r.isBracket(x)) {
@@ -713,12 +756,9 @@ const Proof = struct {
                 try p.put("}");
             },
             .expr => {
-                if (!p.r.loose(x.cs, x.ce)) return false;
-                var it = std.mem.splitScalar(u8, src[x.s..x.e], '\n');
-                while (it.next()) |l| {
-                    try p.put(std.mem.trim(u8, l, " \t\r"));
-                    try p.put("\n");
-                }
+                try p.put("{");
+                try p.expression(src[x.cs..x.ce]);
+                try p.put("}");
             },
             .pairs, .lambda => {
                 const list = try p.r.elements(x.cs, x.ce);

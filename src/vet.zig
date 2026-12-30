@@ -105,7 +105,7 @@ pub const Scan = struct {
         return null;
     }
 
-    fn quoted(s: Scan, from: usize, hi: usize, depth: u32) ?usize {
+    pub fn quoted(s: Scan, from: usize, hi: usize, depth: u32) ?usize {
         var i = from + 1;
         while (i < hi) switch (s.src[i]) {
             '\\' => i += 2,
@@ -118,7 +118,7 @@ pub const Scan = struct {
     }
 
     /// The offset after the variable at the `$` at `i`.
-    fn dollar(s: Scan, i: usize, hi: usize, depth: u32) ?usize {
+    pub fn dollar(s: Scan, i: usize, hi: usize, depth: u32) ?usize {
         var j = i + 1;
         if (j < hi and s.src[j] == '{') return (std.mem.indexOfScalarPos(u8, s.src[0..hi], j, '}') orelse return null) + 1;
         while (j < hi and (isName(s.src[j]) or (s.src[j] == ':' and j + 1 < hi and s.src[j + 1] == ':'))) {

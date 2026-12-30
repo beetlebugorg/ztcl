@@ -30,7 +30,8 @@ pub const usage =
     \\The format: four spaces for each level, one space between words, and at most
     \\one empty line in a row. Columns that you lined up in lines of the same
     \\command stay. A text in quotes, data in braces, and a block of a command that
-    \\ztcl does not know stay as they are.
+    \\ztcl does not know stay as they are. When your program has a command of its
+    \\own with a known name, such as time or test, its braces count as a script.
     \\
     \\  -l  print the names of the files that would change, and write nothing
     \\  -d  print what would change as a diff, and write nothing

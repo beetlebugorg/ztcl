@@ -235,7 +235,7 @@ $ ztcl fmt -d ragged.tcl
  puts [total {3  4 5}]
 ```
 
-The list `{3  4 5}` keeps its two blanks. Blanks in a text or in data can matter, so the command leaves them alone. It changes a block in braces only when it knows that the command takes a script there, as `proc` and `foreach` do. Before it writes a file, it compares the words of the old and of the new text, and a difference stops it.
+The list `{3  4 5}` keeps its two blanks. Blanks in a text or in data can matter, so the command leaves them alone. It changes a block in braces only when it knows that the command takes a script there, as `proc` and `foreach` do. A command of your own with a known name, such as `time` or `test`, counts as that one. Before it writes a file, it compares the words of the old and of the new text, and a difference stops it.
 
 `ztcl fmt FILE` writes the file, and `ztcl fmt .` each `*.tcl`, `*.tm`, and `*.test` file below the current folder. `-l` prints only the names of the files that would change. Its status is then 1, so a line in your CI is enough. `ztcl fmt -` reads the standard input, for an editor.
 

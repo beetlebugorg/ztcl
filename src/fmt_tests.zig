@@ -72,6 +72,14 @@ test "fmt: the lines of an expression move with the command" {
     // The `{*}` hides where the line begins.
     const hidden = "foo {\n  a\n    } -r [expr {\n         $b\n       }] {*}$c\n";
     try expect(hidden, hidden);
+    // A line that ends in a value stays, as its blanks are in the value
+    // (found by Vera).
+    for ([_][]const u8{
+        "  puts [expr {\"[string length \"a\n      b\"]\"}]\n",
+        "  if {$a(b\n  c) == 7} {puts yes}\n",
+        "  if {[f {a\n  b}]} {puts yes}\n",
+        "  if {${a\n  b} && 1} {puts yes}\n",
+    }) |src| try expect(src[2..], src);
     const text = "if {$a eq \"b\n c\"} {\n    d\n}\n";
     try expect(text, text);
 }
@@ -105,7 +113,7 @@ test "fmt: broken and deep text gives no crash" {
     if (fmt.format(a, deep)) |_| {} else |e| try std.testing.expect(e == error.Parse);
     var prng = std.Random.DefaultPrng.init(566);
     const rnd = prng.random();
-    const parts = [_][]const u8{ "{", "}", "[", "]", "\"", "\\", "\\\n", "\n", " ", ";", "#", "if", "switch", "$x", "a", "1", "\r", "\t", "proc", "{*}", "}", " {", "\x1a" };
+    const parts = [_][]const u8{ "{", "}", "[", "]", "\"", "\\", "\\\n", "\n", " ", ";", "#", "if", "switch", "$x", "a", "1", "\r", "\t", "proc", "{*}", "}", " {", "\x1a", "\nexpr {", "$x(", ")", "\n  " };
     for (0..20000) |_| {
         var src: std.ArrayList(u8) = .empty;
         for (0..rnd.uintLessThan(usize, 24)) |_| try src.appendSlice(a, parts[rnd.uintLessThan(usize, parts.len)]);
